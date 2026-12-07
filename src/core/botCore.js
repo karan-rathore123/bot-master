@@ -16,6 +16,7 @@ export const HELP_TEXT = [
   'Hi! Here is what I can do:',
   '',
   'Just type a message to chat with me, like you would with Gemini.',
+  'In groups and Discord servers, mention me (@ my name) to chat. In private chats and DMs, just type.',
   '/create_image <description> makes a picture. Example: /create_image a cat astronaut on the moon',
   '/find <topic> searches the web and gives a short answer with a photo. Example: /find taj mahal',
   '/reminder <when> <what> sets a reminder. Example: /reminder tomorrow 9am pay fees',

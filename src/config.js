@@ -16,7 +16,9 @@ function cleanMongoUri(raw) {
 }
 
 export const config = {
-  telegramToken: process.env.TELEGRAM_BOT_TOKEN || '',
+  telegramToken: (process.env.TELEGRAM_BOT_TOKEN || '').trim(),
+  // Discord starts only when this is set. See the README for the Developer Portal steps.
+  discordToken: (process.env.DISCORD_TOKEN || '').trim(),
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   mongoUri: cleanMongoUri(process.env.MONGODB_URI),
   chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
@@ -49,7 +51,7 @@ export const config = {
 
 export function assertRequired() {
   const missing = [];
-  if (!config.telegramToken) missing.push('TELEGRAM_BOT_TOKEN');
+  if (!config.telegramToken && !config.discordToken) missing.push('TELEGRAM_BOT_TOKEN or DISCORD_TOKEN');
   if (!config.geminiApiKey) missing.push('GEMINI_API_KEY');
   if (config.mongoUri && !/^mongodb(\+srv)?:\/\//.test(config.mongoUri)) {
     throw new Error(

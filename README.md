@@ -1,13 +1,14 @@
 # Bot Master
 
-An AI chat bot for Telegram, powered by Google Gemini.
+An AI chat bot for Telegram and Discord, powered by Google Gemini.
 
 - **Chat**: just type a message and it answers like Gemini. It remembers the last few messages of your conversation.
 - **Images**: `/create_image <description>` makes a picture and sends it right in the chat (Cloudflare Workers AI by default, or Gemini).
 - **Search**: `/find <topic>` searches the web (Gemini with Google Search) and replies with a short answer and a photo from Wikipedia.
 - **Reminders**: `/reminder <when> <what>` saves a reminder and the bot messages you when it's due.
 
-The bot logic is kept separate from Telegram, so Discord, Slack or WhatsApp can be added later as small adapters.
+The bot logic is kept separate from each chat app. Telegram and Discord run together from one `npm start`;
+Slack or WhatsApp can be added later as small adapters.
 
 ## Commands
 
@@ -27,10 +28,14 @@ Times use the timezone in `DEFAULT_TIMEZONE` (India by default).
 
 In group chats the bot only answers when you mention it (`@yourbot ...`) or reply to one of its messages. Commands work everywhere.
 
+On Discord the same commands are slash commands: type `/` and pick one from the list. See [Using it on Discord](#using-it-on-discord).
+
 ## What you need
 
 1. **Node.js 20 or newer**
-2. **A Telegram bot token**: talk to [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the token.
+2. **A Telegram bot token** and/or **a Discord bot token**. You need at least one.
+   - Telegram: talk to [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the token.
+   - Discord: see [Discord setup](#discord-setup) below.
 3. **A Gemini API key** for chat: create one at [Google AI Studio](https://aistudio.google.com/apikey).
    Note: a Gemini Pro (app) subscription does *not* pay for API use. The API has its own free tier and billing.
 4. **A Cloudflare account** for images (free). Gemini image models are not on the free API tier, so the bot uses
@@ -67,6 +72,43 @@ the bot asks people to use a command instead.
 The free plan includes a daily Workers AI allowance, enough for many FLUX schnell images a day. When it is used up,
 `/create_image` tells users to try again later. The bot's per-user image limits help it last.
 
+## Discord setup
+
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and log in.
+2. Click **New Application**, name it (for example *Bot Master*), accept the terms and click **Create**.
+3. In the left menu open **Bot**.
+   - Click **Reset Token**, confirm, and copy the token. It is shown only once.
+   - Put it in `.env` as `DISCORD_TOKEN=your-token`.
+   - **Privileged Gateway Intents**: you don't need to turn any of them on. Discord always lets a bot read
+     DMs sent to it and messages that mention it, which is all Bot Master uses.
+   - Leave **Public Bot** on if friends should be able to add it to their servers, or turn it off to keep it to yourself.
+4. **Invite the bot to your server.** Easiest: run `npm start` and copy the invite link the terminal prints
+   (`[discord] invite link: ...`). Open it, pick your server and click **Authorize**.
+   Or build it yourself: open **OAuth2** in the left menu, copy the **Client ID**, and open
+   ```
+   https://discord.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&scope=bot+applications.commands&permissions=274878008320
+   ```
+   That asks for: View Channels, Send Messages, Send Messages in Threads, Attach Files and Read Message History.
+   You need the *Manage Server* permission in a server to add a bot to it.
+5. **Slash commands register themselves.** Each time the bot starts it sends its command list to Discord and the
+   terminal shows `[discord] logged in as ... Slash commands registered.` If the commands don't show up when you
+   type `/`, press **Ctrl+R** in the Discord app to reload it.
+
+Nothing else is needed: no web address, port forwarding or webhook. The bot connects out to Discord, like it does with Telegram.
+
+### Using it on Discord
+
+- **Commands**: type `/` in a server channel or in a DM with the bot, then pick `create_image`, `find`, `reminder`,
+  `reminders`, `delete`, `new` or `help` and fill in the box.
+- **Chat**: in a DM just type. In a server, mention the bot (`@Bot Master what is a black hole?`).
+  Replying to one of its messages also works when the reply's *@ mention* is on.
+- **Reminders** arrive as a **DM** from the bot, even when you set them in a server. Discord only allows this if
+  you share a server with the bot and allow DMs from server members (on by default; check
+  *Server menu > Privacy Settings > Direct Messages*).
+- In servers, the answers to `/reminder`, `/reminders`, `/delete` and `/new` are only visible to you.
+  `/create_image` and `/find` answers are visible to the whole channel.
+- Chat history, limits and reminders are kept per person per app, so your Discord chat and Telegram chat are separate.
+
 ## Run it on your computer
 
 ```bash
@@ -75,13 +117,15 @@ cp .env.example .env     # then open .env and fill in your keys
 npm start
 ```
 
-Open your bot in Telegram and send `/start`.
+Open your bot in Telegram and send `/start`, or type `/help` in Discord.
+The terminal shows which apps connected, for example `Bot is running on telegram and discord`.
 
 ## Settings (`.env`)
 
 | Name | Required | Default | Meaning |
 |---|---|---|---|
-| `TELEGRAM_BOT_TOKEN` | yes | | Token from BotFather |
+| `TELEGRAM_BOT_TOKEN` | one of these two | | Token from BotFather. Telegram starts only when set |
+| `DISCORD_TOKEN` | one of these two | | Bot token from the Discord Developer Portal. Discord starts only when set |
 | `GEMINI_API_KEY` | yes | | Key from Google AI Studio |
 | `MONGODB_URI` | recommended | | MongoDB connection string |
 | `GEMINI_CHAT_MODEL` | no | `gemini-3.8-flash` | Model used for chat and `/find` |
@@ -110,7 +154,8 @@ The limits stop one person from using up your Gemini quota or bill. Set a limit 
 1. Create a new **Web Service** (Render) or service (Railway) from this repo.
 2. Build command: `npm install`. Start command: `npm start`.
 3. Add the settings above as environment variables in the host's dashboard.
-4. Run **only one** copy of the bot. Telegram allows one polling connection per token.
+4. Run **only one** copy of the bot. Telegram allows one polling connection per token, and two Discord copies
+   would both answer every command.
 
 On Render's free plan the service sleeps when idle, which pauses reminders. Use a paid instance, or a free uptime pinger hitting the health URL, if reminders need to be on time.
 
@@ -141,6 +186,7 @@ src/
     memoryStore.js          in-memory version for tests and local trials
   adapters/
     telegram/               turns Telegram messages into core calls
+    discord/                turns Discord slash commands and messages into core calls
 test/                       automated tests
 ```
 
@@ -148,9 +194,9 @@ test/                       automated tests
 
 Each app gets a folder in `src/adapters/` that:
 
-1. Turns an incoming message into a user object `{ platform: 'discord', userId, chatId, name }` and calls the core:
+1. Turns an incoming message into a user object `{ platform: 'slack', userId, chatId, name }` and calls the core:
    `core.chat(user, text)`, `core.createImage(user, prompt)`, `core.addReminder(user, args)`, `core.listReminders(user)`, `core.deleteReminder(user, args)`.
 2. Sends back the replies the core returns: `{ type: 'text', text }` or `{ type: 'image', buffer, caption }`.
 3. Provides a `send(chatId, text)` function, added to `senders` in `src/index.js` so reminders can be delivered on that app.
 
-Discord (discord.js) and Slack (Bolt) can each be added this way in one file. WhatsApp needs the WhatsApp Business Cloud API from Meta, which requires a verified Meta business account and a public webhook URL.
+`src/adapters/discord/discordAdapter.js` is a complete example. Slack (Bolt) can be added the same way in one file. WhatsApp needs the WhatsApp Business Cloud API from Meta, which requires a verified Meta business account and a public webhook URL.

@@ -10,6 +10,7 @@ import { createScheduler } from './core/scheduler.js';
 import { createMemoryStore } from './store/memoryStore.js';
 import { createMongoStore } from './store/mongoStore.js';
 import { createTelegramAdapter } from './adapters/telegram/telegramAdapter.js';
+import { createDiscordAdapter } from './adapters/discord/discordAdapter.js';
 
 async function main() {
   assertRequired();
@@ -51,9 +52,12 @@ async function main() {
 
   const core = createBotCore({ store, gemini: chatAi, images, wikipedia: createWikipediaClient(), config });
 
-  // Each chat app is an adapter. Add Discord, Slack or WhatsApp here later.
-  const telegram = createTelegramAdapter({ token: config.telegramToken, core });
-  const senders = { telegram: telegram.send };
+  // Each chat app is an adapter. Each one starts only when its token is set.
+  // Reminders remember which app they came from, so the scheduler uses the matching sender.
+  const adapters = {};
+  if (config.telegramToken) adapters.telegram = createTelegramAdapter({ token: config.telegramToken, core });
+  if (config.discordToken) adapters.discord = createDiscordAdapter({ token: config.discordToken, core });
+  const senders = Object.fromEntries(Object.entries(adapters).map(([name, a]) => [name, a.send]));
 
   const scheduler = createScheduler({ store, senders });
 
@@ -64,16 +68,28 @@ async function main() {
   });
   server.listen(config.port, () => console.log(`Health check on port ${config.port}`));
 
-  await telegram.launch();
+  // If one app fails to start, keep the others running.
+  for (const [name, adapter] of Object.entries(adapters)) {
+    try {
+      await adapter.launch();
+      console.log(`${name[0].toUpperCase()}${name.slice(1)} connected.`);
+    } catch (err) {
+      console.error(`[${name}] could not start: ${err.message || err}`);
+      delete adapters[name];
+    }
+  }
+  if (!Object.keys(adapters).length) throw new Error('No chat app could start. See the errors above.');
   scheduler.start();
   const imageModel = config.imageProvider === 'cloudflare' ? `Cloudflare ${config.cloudflareImageModel}` : `Gemini ${config.imageModel}`;
   const chatNames = chatProviders.map((p) => (p.name === 'gemini' ? `Gemini ${config.chatModel}` : `Cloudflare ${config.cloudflareTextModel}`)).join(' -> ');
-  console.log(`Bot is running (chat: ${chatNames}, images: ${imageModel}).`);
+  console.log(`Bot is running on ${Object.keys(adapters).join(' and ')} (chat: ${chatNames}, images: ${imageModel}).`);
 
   const shutdown = async (signal) => {
     console.log(`${signal} received, shutting down...`);
     scheduler.stop();
-    telegram.stop(signal);
+    for (const adapter of Object.values(adapters)) {
+      try { await adapter.stop(signal); } catch { /* already stopped */ }
+    }
     server.close();
     await store.close();
     process.exit(0);
