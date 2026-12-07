@@ -24,10 +24,56 @@ async function withChatAction(ctx, action, fn) {
   }
 }
 
-async function sendReplies(ctx, replies) {
+/**
+ * Uploads a picture with Node's built-in fetch instead of Telegraf's uploader.
+ * Telegraf streams uploads in chunks over a kept-alive connection, which failed with
+ * "socket hang up" on some networks. This sends a normal sized request with a timeout,
+ * retries once, and falls back to sending the picture as a file.
+ */
+export async function uploadImage({ token, chatId, buffer, mimeType, caption, fetchImpl = globalThis.fetch, logger = console, timeoutMs = 45_000 }) {
+  const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+  const attempts = [
+    { method: 'sendPhoto', field: 'photo' },
+    { method: 'sendPhoto', field: 'photo' },
+    { method: 'sendDocument', field: 'document' },
+  ];
+  let lastError;
+  for (const { method, field } of attempts) {
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    if (caption) form.append('caption', caption);
+    form.append(field, new Blob([buffer], { type: mimeType }), `image.${ext}`);
+    const started = Date.now();
+    try {
+      const res = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, {
+        method: 'POST',
+        body: form,
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok && body.ok) return method;
+      lastError = new Error(`${method} ${res.status}: ${body.description || res.statusText}`);
+      // A 400 means Telegram rejected the picture itself; retrying sendPhoto won't help.
+      if (res.status === 400 && method === 'sendPhoto') {
+        logger.error('[telegram] photo rejected, trying as a file:', lastError.message);
+        attempts.splice(1, 1);
+      }
+    } catch (err) {
+      lastError = new Error(`${method} failed after ${Date.now() - started} ms: ${err?.cause?.code || err?.name || ''} ${err?.message || err}`);
+    }
+    logger.error('[telegram] image upload attempt failed:', lastError.message.replaceAll(token, '[TOKEN]'));
+  }
+  throw lastError;
+}
+
+async function sendReplies(ctx, replies, { token, logger }) {
   for (const r of replies) {
     if (r.type === 'image') {
-      await ctx.replyWithPhoto({ source: r.buffer }, r.caption ? { caption: r.caption } : undefined);
+      try {
+        await uploadImage({ token, chatId: ctx.chat.id, buffer: r.buffer, mimeType: r.mimeType, caption: r.caption, logger });
+      } catch {
+        await ctx.reply('I made the image but couldn’t upload it to Telegram. Please try /create_image again in a minute.');
+      }
     } else {
       for (const chunk of splitMessage(r.text, TELEGRAM_MAX)) {
         await ctx.reply(chunk, { link_preview_options: { is_disabled: true } });
@@ -41,18 +87,20 @@ async function sendReplies(ctx, replies) {
  * Returns { bot, send } where send(chatId, text) is used by the reminder scheduler.
  */
 export function createTelegramAdapter({ token, core, logger = console }) {
-  const bot = new Telegraf(token, { handlerTimeout: 120_000 });
+  const bot = new Telegraf(token, { handlerTimeout: 180_000 });
+  const opts = { token, logger };
+  const send = (ctx, replies) => sendReplies(ctx, replies, opts);
 
-  bot.start((ctx) => sendReplies(ctx, core.help()));
-  bot.help((ctx) => sendReplies(ctx, core.help()));
-  bot.command('new', async (ctx) => sendReplies(ctx, await core.resetChat(toUser(ctx))));
+  bot.start((ctx) => send(ctx, core.help()));
+  bot.help((ctx) => send(ctx, core.help()));
+  bot.command('new', async (ctx) => send(ctx, await core.resetChat(toUser(ctx))));
 
   bot.command('create_image', (ctx) =>
-    withChatAction(ctx, 'upload_photo', async () => sendReplies(ctx, await core.createImage(toUser(ctx), ctx.payload))));
+    withChatAction(ctx, 'upload_photo', async () => send(ctx, await core.createImage(toUser(ctx), ctx.payload))));
 
-  bot.command('reminder', async (ctx) => sendReplies(ctx, await core.addReminder(toUser(ctx), ctx.payload)));
-  bot.command('reminders', async (ctx) => sendReplies(ctx, await core.listReminders(toUser(ctx))));
-  bot.command('delete', async (ctx) => sendReplies(ctx, await core.deleteReminder(toUser(ctx), ctx.payload)));
+  bot.command('reminder', async (ctx) => send(ctx, await core.addReminder(toUser(ctx), ctx.payload)));
+  bot.command('reminders', async (ctx) => send(ctx, await core.listReminders(toUser(ctx))));
+  bot.command('delete', async (ctx) => send(ctx, await core.deleteReminder(toUser(ctx), ctx.payload)));
 
   bot.on('text', async (ctx) => {
     const message = ctx.message.text;
@@ -66,10 +114,10 @@ export function createTelegramAdapter({ token, core, logger = console }) {
       const repliedToBot = ctx.message.reply_to_message?.from?.id === ctx.botInfo.id;
       if (!message.includes(mention) && !repliedToBot) return;
       return withChatAction(ctx, 'typing', async () =>
-        sendReplies(ctx, await core.chat(toUser(ctx), message.replaceAll(mention, '').trim())));
+        send(ctx, await core.chat(toUser(ctx), message.replaceAll(mention, '').trim())));
     }
 
-    return withChatAction(ctx, 'typing', async () => sendReplies(ctx, await core.chat(toUser(ctx), message)));
+    return withChatAction(ctx, 'typing', async () => send(ctx, await core.chat(toUser(ctx), message)));
   });
 
   bot.on('message', (ctx) => {

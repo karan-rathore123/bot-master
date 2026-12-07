@@ -108,7 +108,9 @@ export function createBotCore({ store, gemini, images = gemini, config, logger =
       if (!limit.ok) return text(`You've reached the image limit for now. You can make another one in ${formatWait(limit.retryAfterMs)}.`);
 
       try {
+        const started = Date.now();
         const result = await images.generateImage({ prompt: p });
+        logger.log?.(`[image] generated in ${Date.now() - started} ms (${result.image ? `${result.image.buffer.length} bytes` : 'no image'})`);
         if (!result.image) {
           return text(result.text
             ? `I couldn't make that image. ${result.text}`
