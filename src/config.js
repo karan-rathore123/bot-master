@@ -21,6 +21,12 @@ export const config = {
   mongoUri: cleanMongoUri(process.env.MONGODB_URI),
   chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
   imageModel: process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image',
+  // Which service makes /create_image pictures: "cloudflare" or "gemini".
+  // If not set, Cloudflare is used when its account ID and token are filled in.
+  imageProvider: (process.env.IMAGE_PROVIDER || (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN ? 'cloudflare' : 'gemini')).trim().toLowerCase(),
+  cloudflareAccountId: (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim(),
+  cloudflareApiToken: (process.env.CLOUDFLARE_API_TOKEN || '').trim(),
+  cloudflareImageModel: (process.env.CLOUDFLARE_IMAGE_MODEL || '@cf/black-forest-labs/flux-1-schnell').trim(),
   defaultTimezone: process.env.DEFAULT_TIMEZONE || 'Asia/Kolkata',
   historyLimit: int('CHAT_HISTORY_LIMIT', 20),
   limits: {
@@ -42,6 +48,13 @@ export function assertRequired() {
       `MONGODB_URI in .env must start with mongodb+srv:// or mongodb://, but it starts with "${config.mongoUri.slice(0, 12)}...". `
       + 'Check that the line looks like MONGODB_URI=mongodb+srv://... with nothing else before the link.',
     );
+  }
+  if (!['cloudflare', 'gemini'].includes(config.imageProvider)) {
+    throw new Error(`IMAGE_PROVIDER must be "cloudflare" or "gemini", got "${config.imageProvider}".`);
+  }
+  if (config.imageProvider === 'cloudflare') {
+    if (!config.cloudflareAccountId) missing.push('CLOUDFLARE_ACCOUNT_ID');
+    if (!config.cloudflareApiToken) missing.push('CLOUDFLARE_API_TOKEN');
   }
   if (missing.length) {
     throw new Error(`Missing required settings: ${missing.join(', ')}. Copy .env.example to .env and fill them in.`);

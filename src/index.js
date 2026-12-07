@@ -2,6 +2,7 @@ import http from 'node:http';
 import { config, assertRequired } from './config.js';
 import { createGeminiClient } from './core/gemini.js';
 import { createBotCore } from './core/botCore.js';
+import { createCloudflareImageClient } from './core/cloudflareImages.js';
 import { createScheduler } from './core/scheduler.js';
 import { createMemoryStore } from './store/memoryStore.js';
 import { createMongoStore } from './store/mongoStore.js';
@@ -24,7 +25,14 @@ async function main() {
     chatModel: config.chatModel,
     imageModel: config.imageModel,
   });
-  const core = createBotCore({ store, gemini, config });
+  const images = config.imageProvider === 'cloudflare'
+    ? createCloudflareImageClient({
+      accountId: config.cloudflareAccountId,
+      apiToken: config.cloudflareApiToken,
+      model: config.cloudflareImageModel,
+    })
+    : gemini;
+  const core = createBotCore({ store, gemini, images, config });
 
   // Each chat app is an adapter. Add Discord, Slack or WhatsApp here later.
   const telegram = createTelegramAdapter({ token: config.telegramToken, core });
@@ -41,7 +49,8 @@ async function main() {
 
   await telegram.launch();
   scheduler.start();
-  console.log(`Bot is running (chat model: ${config.chatModel}, image model: ${config.imageModel}).`);
+  const imageModel = config.imageProvider === 'cloudflare' ? `Cloudflare ${config.cloudflareImageModel}` : `Gemini ${config.imageModel}`;
+  console.log(`Bot is running (chat: Gemini ${config.chatModel}, images: ${imageModel}).`);
 
   const shutdown = async (signal) => {
     console.log(`${signal} received, shutting down...`);

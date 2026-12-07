@@ -36,7 +36,7 @@ const REMINDER_ERRORS = {
  * call these handlers and render the result. Every handler returns a list of replies:
  *   { type: 'text', text } or { type: 'image', buffer, mimeType, caption }
  */
-export function createBotCore({ store, gemini, config, logger = console, now = () => new Date() }) {
+export function createBotCore({ store, gemini, images = gemini, config, logger = console, now = () => new Date() }) {
   const chatLimiter = new RateLimiter([
     { windowMs: MINUTE, max: config.limits.chatPerMinute },
     { windowMs: DAY, max: config.limits.chatPerDay },
@@ -108,7 +108,7 @@ export function createBotCore({ store, gemini, config, logger = console, now = (
       if (!limit.ok) return text(`You've reached the image limit for now. You can make another one in ${formatWait(limit.retryAfterMs)}.`);
 
       try {
-        const result = await gemini.generateImage({ prompt: p });
+        const result = await images.generateImage({ prompt: p });
         if (!result.image) {
           return text(result.text
             ? `I couldn't make that image. ${result.text}`
@@ -116,7 +116,7 @@ export function createBotCore({ store, gemini, config, logger = console, now = (
         }
         return [{ type: 'image', buffer: result.image.buffer, mimeType: result.image.mimeType, caption: result.text.slice(0, 900) }];
       } catch (err) {
-        logger.error('[image] Gemini error', describeGeminiError(err));
+        logger.error('[image] error', describeGeminiError(err));
         return text(friendlyGeminiError(err, { feature: 'image' }));
       }
     },

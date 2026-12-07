@@ -65,10 +65,12 @@ export function friendlyGeminiError(err, { feature = 'chat' } = {}) {
     // "limit: 0" means this API key has no free quota at all for the model (common for image models).
     if (/limit:\s*0\b/.test(message)) {
       return feature === 'image'
-        ? 'Image generation is not included in the free Gemini API tier. The bot owner needs to turn on billing for the API key in Google AI Studio.'
+        ? 'Image generation is not included in the free Gemini API tier. The bot owner needs to turn on billing, or switch IMAGE_PROVIDER to cloudflare.'
         : 'This AI model is not available on the free Gemini API tier. The bot owner needs to turn on billing or pick another model.';
     }
-    return 'The AI service is busy or the daily quota is used up. Please try again in a little while.';
+    return feature === 'image'
+      ? 'The image service is busy or today’s free image quota is used up. Please try again later.'
+      : 'The AI service is busy or the daily quota is used up. Please try again in a little while.';
   }
   if (status === 404) return 'The AI model set for this bot was not found. The bot owner needs to check the model name in the settings.';
   if (status === 400) return "The AI couldn't handle that request. Try rephrasing it.";

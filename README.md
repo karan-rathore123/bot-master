@@ -3,7 +3,7 @@
 An AI chat bot for Telegram, powered by Google Gemini.
 
 - **Chat**: just type a message and it answers like Gemini. It remembers the last few messages of your conversation.
-- **Images**: `/create_image <description>` makes a picture and sends it right in the chat.
+- **Images**: `/create_image <description>` makes a picture and sends it right in the chat (Cloudflare Workers AI by default, or Gemini).
 - **Reminders**: `/reminder <when> <what>` saves a reminder and the bot messages you when it's due.
 
 The bot logic is kept separate from Telegram, so Discord, Slack or WhatsApp can be added later as small adapters.
@@ -29,11 +29,28 @@ In group chats the bot only answers when you mention it (`@yourbot ...`) or repl
 
 1. **Node.js 20 or newer**
 2. **A Telegram bot token**: talk to [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the token.
-3. **A Gemini API key**: create one at [Google AI Studio](https://aistudio.google.com/apikey).
+3. **A Gemini API key** for chat: create one at [Google AI Studio](https://aistudio.google.com/apikey).
    Note: a Gemini Pro (app) subscription does *not* pay for API use. The API has its own free tier and billing.
-   Image generation may need billing enabled on your API key's project.
-4. **A MongoDB database** for saving chats and reminders. The free tier of [MongoDB Atlas](https://www.mongodb.com/atlas) is enough.
+4. **A Cloudflare account** for images (free). Gemini image models are not on the free API tier, so the bot uses
+   Cloudflare Workers AI for `/create_image`. See [Cloudflare setup](#cloudflare-setup-for-images) below.
+5. **A MongoDB database** for saving chats and reminders. The free tier of [MongoDB Atlas](https://www.mongodb.com/atlas) is enough.
    Without it the bot still runs, but forgets everything when it restarts.
+
+## Cloudflare setup for images
+
+1. Sign up or log in at [dash.cloudflare.com](https://dash.cloudflare.com).
+2. **Account ID**: open **Workers & Pages** (or **AI > Workers AI**) and copy the **Account ID** shown on the right.
+   It is also the long ID in the dashboard address: `dash.cloudflare.com/<account id>/...`.
+3. **API token**: go to **My Profile > API Tokens > Create Token**, pick the **Workers AI** template
+   (or a custom token with the permission *Account > Workers AI > Read*), create it and copy the token. It is shown only once.
+4. Put both in `.env`:
+   ```
+   CLOUDFLARE_ACCOUNT_ID=your-account-id
+   CLOUDFLARE_API_TOKEN=your-token
+   ```
+
+The free plan includes a daily Workers AI allowance, enough for many FLUX schnell images a day. When it is used up,
+`/create_image` tells users to try again later. The bot's per-user image limits help it last.
 
 ## Run it on your computer
 
@@ -53,7 +70,11 @@ Open your bot in Telegram and send `/start`.
 | `GEMINI_API_KEY` | yes | | Key from Google AI Studio |
 | `MONGODB_URI` | recommended | | MongoDB connection string |
 | `GEMINI_CHAT_MODEL` | no | `gemini-3.8-flash` | Model used for chat |
-| `GEMINI_IMAGE_MODEL` | no | `gemini-3.1-flash-image` | Model used for `/create_image` (Nano Banana 2) |
+| `CLOUDFLARE_ACCOUNT_ID` | for images | | Your Cloudflare account ID |
+| `CLOUDFLARE_API_TOKEN` | for images | | Cloudflare API token with Workers AI access |
+| `IMAGE_PROVIDER` | no | auto | `cloudflare` or `gemini`. Auto picks Cloudflare when its two values are set |
+| `CLOUDFLARE_IMAGE_MODEL` | no | `@cf/black-forest-labs/flux-1-schnell` | Cloudflare model for `/create_image` |
+| `GEMINI_IMAGE_MODEL` | no | `gemini-3.1-flash-image` | Gemini model for `/create_image` when `IMAGE_PROVIDER=gemini` (needs billing) |
 | `DEFAULT_TIMEZONE` | no | `Asia/Kolkata` | Timezone for reminder times |
 | `CHAT_HISTORY_LIMIT` | no | `20` | Messages remembered per user |
 | `CHAT_LIMIT_PER_MINUTE` / `CHAT_LIMIT_PER_DAY` | no | `10` / `200` | Chat limits per user |
@@ -89,6 +110,7 @@ src/
   core/                     logic shared by every chat app
     botCore.js              chat, images, reminders, limits
     gemini.js               talks to the Gemini API
+    cloudflareImages.js     makes images with Cloudflare Workers AI
     reminderParser.js       understands "tomorrow 9am pay fees"
     scheduler.js            sends reminders when they're due
     rateLimiter.js          per-user limits
