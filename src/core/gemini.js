@@ -2,10 +2,52 @@ import { GoogleGenAI } from '@google/genai';
 
 /**
  * Thin wrapper around the Gemini SDK so the rest of the code (and the tests)
- * only depend on two functions: chat() and generateImage().
+ * only depend on a few functions: chat(), find() and generateImage().
+ *
+ * Two things matter for the free tier:
+ * - The SDK retries 429 (quota) errors up to 5 times with waits of up to a minute,
+ *   which looks like the bot hanging. We only retry real server hiccups (5xx), once.
+ * - Some models have no free quota. If the chosen chat model answers 404 or 429,
+ *   we try the next model in the list and remember the first one that works.
  */
-export function createGeminiClient({ apiKey, chatModel, imageModel, timeoutMs = 60_000 }) {
-  const ai = new GoogleGenAI({ apiKey });
+export const DEFAULT_CHAT_FALLBACKS = ['gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+
+export function createGeminiClient({ apiKey, chatModel, fallbackModels = DEFAULT_CHAT_FALLBACKS, imageModel, timeoutMs = 60_000, logger = console, ai: injectedAi }) {
+  const ai = injectedAi || new GoogleGenAI({
+    apiKey,
+    httpOptions: { retryOptions: { attempts: 2, httpStatusCodes: [500, 502, 503, 504] } },
+  });
+  const chatModels = [...new Set([chatModel, ...fallbackModels].filter(Boolean))];
+  let workingModel = null;
+
+  async function generateText({ contents, config }) {
+    const order = workingModel ? [workingModel, ...chatModels.filter((m) => m !== workingModel)] : chatModels;
+    let lastError;
+    for (const model of order) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents,
+          config: { ...config, abortSignal: AbortSignal.timeout(timeoutMs) },
+        });
+        if (workingModel !== model) {
+          if (model !== chatModel) logger.log?.(`[gemini] using model ${model} (${chatModel} is not available for this key)`);
+          workingModel = model;
+        }
+        return response;
+      } catch (err) {
+        lastError = err;
+        const status = err?.status ?? err?.code;
+        logger.error(`[gemini] ${model} failed: ${describeGeminiError(err)}`);
+        if (status === 404 || status === 429) {
+          if (workingModel === model) workingModel = null;
+          continue; // try the next model
+        }
+        throw err;
+      }
+    }
+    throw lastError;
+  }
 
   return {
     async chat({ systemInstruction, history, message }) {
@@ -13,12 +55,22 @@ export function createGeminiClient({ apiKey, chatModel, imageModel, timeoutMs = 
         ...history.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
         { role: 'user', parts: [{ text: message }] },
       ];
-      const response = await ai.models.generateContent({
-        model: chatModel,
-        contents,
-        config: { systemInstruction, abortSignal: AbortSignal.timeout(timeoutMs) },
-      });
+      const response = await generateText({ contents, config: { systemInstruction } });
       return { text: response.text || '', blockReason: response.promptFeedback?.blockReason };
+    },
+
+    /** Answers a question using Google Search results. Returns { text, sources: [{ title, uri }] }. */
+    async find({ query, systemInstruction }) {
+      const response = await generateText({
+        contents: query,
+        config: { systemInstruction, tools: [{ googleSearch: {} }] },
+      });
+      const chunks = response?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+      const sources = [];
+      for (const c of chunks) {
+        if (c.web?.uri && !sources.some((s) => s.title === c.web.title)) sources.push({ title: c.web.title || c.web.uri, uri: c.web.uri });
+      }
+      return { text: response.text || '', sources };
     },
 
     async generateImage({ prompt }) {

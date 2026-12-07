@@ -37,7 +37,8 @@ async function withChatAction(ctx, action, fn) {
  * retries once, and falls back to sending the picture as a file.
  */
 export async function uploadImage({ token, chatId, buffer, mimeType, caption, fetchImpl = globalThis.fetch, logger = console, timeoutMs = 45_000 }) {
-  const ext = mimeType === 'image/png' ? 'png' : 'jpg';
+  const sub = (mimeType || 'image/jpeg').split('/')[1] || 'jpeg';
+  const ext = sub === 'jpeg' ? 'jpg' : sub;
   const attempts = [
     { method: 'sendPhoto', field: 'photo' },
     { method: 'sendPhoto', field: 'photo' },
@@ -115,6 +116,9 @@ export function createTelegramAdapter({ token, core, logger = console, telegramO
   bot.command('create_image', (ctx) =>
     withChatAction(ctx, 'upload_photo', async () => send(ctx, await core.createImage(toUser(ctx), ctx.payload))));
 
+  bot.command('find', (ctx) =>
+    withChatAction(ctx, 'typing', async () => send(ctx, await core.find(toUser(ctx), ctx.payload))));
+
   bot.command('reminder', async (ctx) => send(ctx, await core.addReminder(toUser(ctx), ctx.payload)));
   bot.command('reminders', async (ctx) => send(ctx, await core.listReminders(toUser(ctx))));
   bot.command('delete', async (ctx) => send(ctx, await core.deleteReminder(toUser(ctx), ctx.payload)));
@@ -153,6 +157,7 @@ export function createTelegramAdapter({ token, core, logger = console, telegramO
     async launch() {
       await bot.telegram.setMyCommands([
         { command: 'create_image', description: 'Make a picture from a description' },
+        { command: 'find', description: 'Search the web, e.g. /find taj mahal' },
         { command: 'reminder', description: 'Set a reminder, e.g. /reminder tomorrow 9am pay fees' },
         { command: 'reminders', description: 'See your upcoming reminders' },
         { command: 'delete', description: 'Delete a reminder by its number' },

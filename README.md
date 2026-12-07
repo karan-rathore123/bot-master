@@ -4,6 +4,7 @@ An AI chat bot for Telegram, powered by Google Gemini.
 
 - **Chat**: just type a message and it answers like Gemini. It remembers the last few messages of your conversation.
 - **Images**: `/create_image <description>` makes a picture and sends it right in the chat (Cloudflare Workers AI by default, or Gemini).
+- **Search**: `/find <topic>` searches the web (Gemini with Google Search) and replies with a short answer and a photo from Wikipedia.
 - **Reminders**: `/reminder <when> <what>` saves a reminder and the bot messages you when it's due.
 
 The bot logic is kept separate from Telegram, so Discord, Slack or WhatsApp can be added later as small adapters.
@@ -14,6 +15,7 @@ The bot logic is kept separate from Telegram, so Discord, Slack or WhatsApp can 
 |---|---|---|
 | (any text) | Chat with the AI | `explain recursion simply` |
 | `/create_image` | Make a picture | `/create_image a cat astronaut on the moon` |
+| `/find` | Search the web, answer with a photo | `/find taj mahal` |
 | `/reminder` | Set a reminder | `/reminder tomorrow 9am pay fees` |
 | `/reminders` | List upcoming reminders | |
 | `/delete` | Delete a reminder by its number in `/reminders` | `/delete 2` |
@@ -35,6 +37,15 @@ In group chats the bot only answers when you mention it (`@yourbot ...`) or repl
    Cloudflare Workers AI for `/create_image`. See [Cloudflare setup](#cloudflare-setup-for-images) below.
 5. **A MongoDB database** for saving chats and reminders. The free tier of [MongoDB Atlas](https://www.mongodb.com/atlas) is enough.
    Without it the bot still runs, but forgets everything when it restarts.
+
+## About the free Gemini tier
+
+Free Gemini API keys have per-model limits, and some models have no free quota at all. If the chat model
+answers "not found" or "quota exceeded", the bot automatically tries the models in `GEMINI_CHAT_FALLBACK_MODELS`
+and keeps using the first one that works. The terminal shows `[gemini] using model ...` when that happens.
+
+`/find` uses Gemini's Google Search grounding, which has a small free daily allowance. When it runs out,
+`/find` still answers with Wikipedia's summary and photo.
 
 ## Cloudflare setup for images
 
@@ -69,7 +80,8 @@ Open your bot in Telegram and send `/start`.
 | `TELEGRAM_BOT_TOKEN` | yes | | Token from BotFather |
 | `GEMINI_API_KEY` | yes | | Key from Google AI Studio |
 | `MONGODB_URI` | recommended | | MongoDB connection string |
-| `GEMINI_CHAT_MODEL` | no | `gemini-3.8-flash` | Model used for chat |
+| `GEMINI_CHAT_MODEL` | no | `gemini-3.8-flash` | Model used for chat and `/find` |
+| `GEMINI_CHAT_FALLBACK_MODELS` | no | `gemini-flash-latest,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash` | Tried in order if the chat model has no quota for your key |
 | `CLOUDFLARE_ACCOUNT_ID` | for images | | Your Cloudflare account ID |
 | `CLOUDFLARE_API_TOKEN` | for images | | Cloudflare API token with Workers AI access |
 | `IMAGE_PROVIDER` | no | auto | `cloudflare` or `gemini`. Auto picks Cloudflare when its two values are set |
@@ -79,6 +91,7 @@ Open your bot in Telegram and send `/start`.
 | `CHAT_HISTORY_LIMIT` | no | `20` | Messages remembered per user |
 | `CHAT_LIMIT_PER_MINUTE` / `CHAT_LIMIT_PER_DAY` | no | `10` / `200` | Chat limits per user |
 | `IMAGE_LIMIT_PER_HOUR` / `IMAGE_LIMIT_PER_DAY` | no | `3` / `10` | Image limits per user |
+| `FIND_LIMIT_PER_MINUTE` / `FIND_LIMIT_PER_DAY` | no | `3` / `30` | `/find` limits per user |
 | `MAX_PENDING_REMINDERS` | no | `25` | Upcoming reminders allowed per user |
 | `PORT` | no | `3000` | Port for the health check (`GET /` returns `ok`) |
 
@@ -111,6 +124,7 @@ src/
     botCore.js              chat, images, reminders, limits
     gemini.js               talks to the Gemini API
     cloudflareImages.js     makes images with Cloudflare Workers AI
+    wikipedia.js            finds photos and summaries for /find (free, no key)
     reminderParser.js       understands "tomorrow 9am pay fees"
     scheduler.js            sends reminders when they're due
     rateLimiter.js          per-user limits

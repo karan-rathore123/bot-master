@@ -8,6 +8,7 @@ const SYSTEM_INSTRUCTION = [
   'Answer clearly and concisely. Prefer short paragraphs and simple lists.',
   'Your replies are shown as plain text, so do not use Markdown headings, tables or bold markers.',
   'If someone asks for an image, tell them to use /create_image followed by a description.',
+  'If someone needs up-to-date facts or news, suggest /find followed by the topic.',
   'If someone asks to be reminded of something, tell them to use /reminder, for example "/reminder tomorrow 9am pay fees".',
 ].join(' ');
 
@@ -16,6 +17,7 @@ export const HELP_TEXT = [
   '',
   'Just type a message to chat with me, like you would with Gemini.',
   '/create_image <description> makes a picture. Example: /create_image a cat astronaut on the moon',
+  '/find <topic> searches the web and gives a short answer with a photo. Example: /find taj mahal',
   '/reminder <when> <what> sets a reminder. Example: /reminder tomorrow 9am pay fees',
   '/reminders shows your upcoming reminders',
   '/delete <number> deletes a reminder from the /reminders list',
@@ -32,6 +34,13 @@ export function withTimeout(promise, ms) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+const FIND_INSTRUCTION = [
+  'You answer questions using Google Search results.',
+  'Give a clear, factual answer in about 80 to 150 words of plain text.',
+  'For a place, person or thing, describe what it is and the key facts.',
+  'Do not use Markdown, headings, bold markers or bullet symbols. Do not include links.',
+].join(' ');
+
 const REMINDER_ERRORS = {
   empty: 'Tell me when and what. Example: /reminder tomorrow 9am pay fees',
   no_time: "I couldn't find a time in that. Try something like: /reminder in 30 minutes call mom, or /reminder 15 Dec 6pm submit assignment",
@@ -45,7 +54,7 @@ const REMINDER_ERRORS = {
  * call these handlers and render the result. Every handler returns a list of replies:
  *   { type: 'text', text } or { type: 'image', buffer, mimeType, caption }
  */
-export function createBotCore({ store, gemini, images = gemini, config, logger = console, now = () => new Date(), aiTimeoutMs = 75_000 }) {
+export function createBotCore({ store, gemini, images = gemini, wikipedia = null, config, logger = console, now = () => new Date(), aiTimeoutMs = 75_000 }) {
   const chatLimiter = new RateLimiter([
     { windowMs: MINUTE, max: config.limits.chatPerMinute },
     { windowMs: DAY, max: config.limits.chatPerDay },
@@ -53,6 +62,11 @@ export function createBotCore({ store, gemini, images = gemini, config, logger =
   const imageLimiter = new RateLimiter([
     { windowMs: HOUR, max: config.limits.imagePerHour },
     { windowMs: DAY, max: config.limits.imagePerDay },
+  ], () => now().getTime());
+
+  const findLimiter = new RateLimiter([
+    { windowMs: MINUTE, max: config.limits.findPerMinute ?? 3 },
+    { windowMs: DAY, max: config.limits.findPerDay ?? 30 },
   ], () => now().getTime());
 
   // Handle one message at a time per user so the chat history stays in order.
@@ -133,6 +147,59 @@ export function createBotCore({ store, gemini, images = gemini, config, logger =
         logger.error('[image] error', describeGeminiError(err));
         return text(friendlyGeminiError(err, { feature: 'image' }));
       }
+    },
+
+    async find(user, query) {
+      const q = (query || '').trim();
+      if (!q) return text('What should I look up? Example: /find taj mahal');
+      if (q.length > 500) return text('Please keep your search under 500 characters.');
+
+      const key = userKey(user);
+      const limit = findLimiter.check(key);
+      if (!limit.ok) return text(`You've reached the search limit for now. Try again in ${formatWait(limit.retryAfterMs)}.`);
+
+      const [answer, wiki] = await Promise.allSettled([
+        withTimeout(gemini.find({ query: q, systemInstruction: FIND_INSTRUCTION }), aiTimeoutMs),
+        wikipedia ? withTimeout(wikipedia.lookup(q), 20_000) : Promise.resolve(null),
+      ]);
+      if (answer.status === 'rejected') logger.error('[find] Gemini search error', describeGeminiError(answer.reason));
+      if (wiki.status === 'rejected') logger.error('[find] Wikipedia error', wiki.reason?.message || wiki.reason);
+      const page = wiki.status === 'fulfilled' ? wiki.value : null;
+
+      let body;
+      let sourcesLine = '';
+      if (answer.status === 'fulfilled' && answer.value.text) {
+        body = answer.value.text.trim();
+        const names = answer.value.sources.slice(0, 3).map((s) => s.title);
+        if (names.length) sourcesLine = `Sources: ${names.join(', ')}`;
+      } else if (page?.extract) {
+        // AI search unavailable: fall back to Wikipedia's own summary.
+        body = page.extract;
+        sourcesLine = `Source: Wikipedia, ${page.pageUrl}`;
+      } else if (answer.status === 'rejected') {
+        return text(friendlyGeminiError(answer.reason));
+      } else {
+        return text(`I couldn't find anything about "${q}". Try different words.`);
+      }
+
+      let photo = null;
+      if (page?.imageUrl) {
+        try {
+          photo = await withTimeout(wikipedia.downloadImage(page.imageUrl), 20_000);
+        } catch (err) {
+          logger.error('[find] photo download failed', err?.message || err);
+        }
+      }
+
+      findLimiter.record(key);
+      const photoLine = photo ? `Photo: Wikipedia, ${page.title}` : '';
+      const fullText = [body, [sourcesLine, photoLine].filter(Boolean).join('\n')].filter(Boolean).join('\n\n');
+      if (!photo) return text(fullText);
+      if (fullText.length <= 1024) return [{ type: 'image', buffer: photo.buffer, mimeType: photo.mimeType, caption: fullText }];
+      return [
+        { type: 'image', buffer: photo.buffer, mimeType: photo.mimeType, caption: page.title },
+        { type: 'text', text: fullText },
+      ];
     },
 
     async addReminder(user, args) {

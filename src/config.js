@@ -20,6 +20,9 @@ export const config = {
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   mongoUri: cleanMongoUri(process.env.MONGODB_URI),
   chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
+  // Tried in order when the chat model has no quota for this key (comma separated).
+  chatFallbackModels: (process.env.GEMINI_CHAT_FALLBACK_MODELS || 'gemini-flash-latest,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash')
+    .split(',').map((m) => m.trim()).filter(Boolean),
   imageModel: process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image',
   // Which service makes /create_image pictures: "cloudflare" or "gemini".
   // If not set, Cloudflare is used when its account ID and token are filled in.
@@ -34,6 +37,8 @@ export const config = {
     chatPerDay: int('CHAT_LIMIT_PER_DAY', 200),
     imagePerHour: int('IMAGE_LIMIT_PER_HOUR', 3),
     imagePerDay: int('IMAGE_LIMIT_PER_DAY', 10),
+    findPerMinute: int('FIND_LIMIT_PER_MINUTE', 3),
+    findPerDay: int('FIND_LIMIT_PER_DAY', 30),
     maxPendingReminders: int('MAX_PENDING_REMINDERS', 25),
   },
   port: int('PORT', 3000),

@@ -3,6 +3,7 @@ import { config, assertRequired } from './config.js';
 import { createGeminiClient } from './core/gemini.js';
 import { createBotCore } from './core/botCore.js';
 import { createCloudflareImageClient } from './core/cloudflareImages.js';
+import { createWikipediaClient } from './core/wikipedia.js';
 import { createScheduler } from './core/scheduler.js';
 import { createMemoryStore } from './store/memoryStore.js';
 import { createMongoStore } from './store/mongoStore.js';
@@ -23,6 +24,7 @@ async function main() {
   const gemini = createGeminiClient({
     apiKey: config.geminiApiKey,
     chatModel: config.chatModel,
+    fallbackModels: config.chatFallbackModels,
     imageModel: config.imageModel,
   });
   const images = config.imageProvider === 'cloudflare'
@@ -32,7 +34,7 @@ async function main() {
       model: config.cloudflareImageModel,
     })
     : gemini;
-  const core = createBotCore({ store, gemini, images, config });
+  const core = createBotCore({ store, gemini, images, wikipedia: createWikipediaClient(), config });
 
   // Each chat app is an adapter. Add Discord, Slack or WhatsApp here later.
   const telegram = createTelegramAdapter({ token: config.telegramToken, core });
