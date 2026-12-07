@@ -1,0 +1,161 @@
+import { userKey } from './user.js';
+import { RateLimiter, formatWait, MINUTE, HOUR, DAY } from './rateLimiter.js';
+import { friendlyGeminiError } from './gemini.js';
+import { parseReminder, formatWhen } from './reminderParser.js';
+
+const SYSTEM_INSTRUCTION = [
+  'You are Bot Master, a friendly and helpful assistant inside a chat app.',
+  'Answer clearly and concisely. Prefer short paragraphs and simple lists.',
+  'Your replies are shown as plain text, so do not use Markdown headings, tables or bold markers.',
+  'If someone asks for an image, tell them to use /create_image followed by a description.',
+  'If someone asks to be reminded of something, tell them to use /reminder, for example "/reminder tomorrow 9am pay fees".',
+].join(' ');
+
+export const HELP_TEXT = [
+  'Hi! Here is what I can do:',
+  '',
+  'Just type a message to chat with me, like you would with Gemini.',
+  '/create_image <description> makes a picture. Example: /create_image a cat astronaut on the moon',
+  '/reminder <when> <what> sets a reminder. Example: /reminder tomorrow 9am pay fees',
+  '/reminders shows your upcoming reminders',
+  '/delete <number> deletes a reminder from the /reminders list',
+  '/new starts a fresh conversation (I forget the earlier chat)',
+  '/help shows this message',
+].join('\n');
+
+const REMINDER_ERRORS = {
+  empty: 'Tell me when and what. Example: /reminder tomorrow 9am pay fees',
+  no_time: "I couldn't find a time in that. Try something like: /reminder in 30 minutes call mom, or /reminder 15 Dec 6pm submit assignment",
+  no_text: 'What should I remind you about? Example: /reminder tomorrow 9am pay fees',
+  past: 'That time has already passed. Please pick a time in the future.',
+  too_far: 'Reminders can be set up to one year ahead.',
+};
+
+/**
+ * Platform-independent bot logic. Adapters (Telegram, Discord, Slack, WhatsApp...)
+ * call these handlers and render the result. Every handler returns a list of replies:
+ *   { type: 'text', text } or { type: 'image', buffer, mimeType, caption }
+ */
+export function createBotCore({ store, gemini, config, logger = console, now = () => new Date() }) {
+  const chatLimiter = new RateLimiter([
+    { windowMs: MINUTE, max: config.limits.chatPerMinute },
+    { windowMs: DAY, max: config.limits.chatPerDay },
+  ], () => now().getTime());
+  const imageLimiter = new RateLimiter([
+    { windowMs: HOUR, max: config.limits.imagePerHour },
+    { windowMs: DAY, max: config.limits.imagePerDay },
+  ], () => now().getTime());
+
+  // Handle one message at a time per user so the chat history stays in order.
+  const queues = new Map();
+  function serialize(key, fn) {
+    const prev = queues.get(key) || Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    const tail = next.catch(() => {});
+    queues.set(key, tail);
+    tail.then(() => { if (queues.get(key) === tail) queues.delete(key); });
+    return next;
+  }
+
+  const text = (t) => [{ type: 'text', text: t }];
+
+  return {
+    help() {
+      return text(HELP_TEXT);
+    },
+
+    async chat(user, message) {
+      const key = userKey(user);
+      const msg = (message || '').trim();
+      if (!msg) return text('Send me a message and I will reply.');
+      if (msg.length > 8000) return text('That message is too long. Please keep it under 8000 characters.');
+
+      const limit = chatLimiter.take(key);
+      if (!limit.ok) return text(`You're sending messages quickly. Please wait ${formatWait(limit.retryAfterMs)} and try again.`);
+
+      return serialize(key, async () => {
+        try {
+          const history = await store.conversations.get(key);
+          const reply = await gemini.chat({ systemInstruction: SYSTEM_INSTRUCTION, history, message: msg });
+          if (!reply.text) {
+            return text(reply.blockReason
+              ? "I can't help with that one. Try asking something else."
+              : "I didn't get a reply from the AI. Please try again.");
+          }
+          await store.conversations.append(key, [
+            { role: 'user', text: msg },
+            { role: 'model', text: reply.text },
+          ], config.historyLimit);
+          return text(reply.text);
+        } catch (err) {
+          logger.error('[chat] failed:', err?.message || err);
+          return text(friendlyGeminiError(err));
+        }
+      });
+    },
+
+    async resetChat(user) {
+      await store.conversations.clear(userKey(user));
+      return text('Done. I have forgotten our earlier conversation. What would you like to talk about?');
+    },
+
+    async createImage(user, prompt) {
+      const p = (prompt || '').trim();
+      if (!p) return text('Describe the picture you want. Example: /create_image a cat astronaut on the moon');
+      if (p.length > 2000) return text('That description is too long. Please keep it under 2000 characters.');
+
+      const limit = imageLimiter.take(userKey(user));
+      if (!limit.ok) return text(`You've reached the image limit for now. You can make another one in ${formatWait(limit.retryAfterMs)}.`);
+
+      try {
+        const result = await gemini.generateImage({ prompt: p });
+        if (!result.image) {
+          return text(result.text
+            ? `I couldn't make that image. ${result.text}`
+            : "I couldn't make that image. It may have been blocked by safety filters. Try a different description.");
+        }
+        return [{ type: 'image', buffer: result.image.buffer, mimeType: result.image.mimeType, caption: result.text.slice(0, 900) }];
+      } catch (err) {
+        logger.error('[image] failed:', err?.message || err);
+        return text(friendlyGeminiError(err));
+      }
+    },
+
+    async addReminder(user, args) {
+      const key = userKey(user);
+      const parsed = parseReminder(args, { now: now(), timezone: config.defaultTimezone });
+      if (parsed.error) return text(REMINDER_ERRORS[parsed.error]);
+
+      const maxPending = config.limits.maxPendingReminders;
+      if (maxPending > 0 && (await store.reminders.countPending(key)) >= maxPending) {
+        return text(`You already have ${config.limits.maxPendingReminders} upcoming reminders. Delete one with /delete before adding more.`);
+      }
+
+      await store.reminders.create({
+        userKey: key,
+        platform: user.platform,
+        chatId: String(user.chatId),
+        text: parsed.text,
+        remindAt: parsed.remindAt,
+      });
+      return text(`Reminder set for ${formatWhen(parsed.remindAt, config.defaultTimezone)}: ${parsed.text}`);
+    },
+
+    async listReminders(user) {
+      const list = await store.reminders.listPending(userKey(user));
+      if (!list.length) return text('You have no upcoming reminders. Add one with /reminder tomorrow 9am pay fees');
+      const lines = list.map((r, i) => `${i + 1}. ${formatWhen(r.remindAt, config.defaultTimezone)}: ${r.text}`);
+      return text(['Your upcoming reminders:', ...lines, '', 'To delete one, send /delete followed by its number.'].join('\n'));
+    },
+
+    async deleteReminder(user, args) {
+      const n = Number.parseInt((args || '').trim(), 10);
+      if (!Number.isInteger(n) || n < 1) return text('Send /delete followed by the reminder number from /reminders. Example: /delete 2');
+      const list = await store.reminders.listPending(userKey(user));
+      const target = list[n - 1];
+      if (!target) return text(`There is no reminder number ${n}. Send /reminders to see the list.`);
+      const ok = await store.reminders.cancel(userKey(user), target.id);
+      return text(ok ? `Deleted reminder: ${target.text}` : 'That reminder was already sent or deleted.');
+    },
+  };
+}
