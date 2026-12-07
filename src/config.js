@@ -8,10 +8,17 @@ function int(name, fallback) {
   return n;
 }
 
+// Forgive common copy-paste mistakes: spaces, quotes, or the "MONGODB_URI=" name pasted twice.
+function cleanMongoUri(raw) {
+  let v = (raw || '').trim().replace(/^MONGODB_URI\s*=\s*/i, '').trim();
+  v = v.replace(/^['"]|['"]$/g, '').trim();
+  return v;
+}
+
 export const config = {
   telegramToken: process.env.TELEGRAM_BOT_TOKEN || '',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
-  mongoUri: process.env.MONGODB_URI || '',
+  mongoUri: cleanMongoUri(process.env.MONGODB_URI),
   chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
   imageModel: process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image',
   defaultTimezone: process.env.DEFAULT_TIMEZONE || 'Asia/Kolkata',
@@ -30,6 +37,12 @@ export function assertRequired() {
   const missing = [];
   if (!config.telegramToken) missing.push('TELEGRAM_BOT_TOKEN');
   if (!config.geminiApiKey) missing.push('GEMINI_API_KEY');
+  if (config.mongoUri && !/^mongodb(\+srv)?:\/\//.test(config.mongoUri)) {
+    throw new Error(
+      `MONGODB_URI in .env must start with mongodb+srv:// or mongodb://, but it starts with "${config.mongoUri.slice(0, 12)}...". `
+      + 'Check that the line looks like MONGODB_URI=mongodb+srv://... with nothing else before the link.',
+    );
+  }
   if (missing.length) {
     throw new Error(`Missing required settings: ${missing.join(', ')}. Copy .env.example to .env and fill them in.`);
   }
