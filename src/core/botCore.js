@@ -1,6 +1,6 @@
 import { userKey } from './user.js';
 import { RateLimiter, formatWait, MINUTE, HOUR, DAY } from './rateLimiter.js';
-import { friendlyGeminiError } from './gemini.js';
+import { friendlyGeminiError, describeGeminiError } from './gemini.js';
 import { parseReminder, formatWhen } from './reminderParser.js';
 
 const SYSTEM_INSTRUCTION = [
@@ -88,7 +88,7 @@ export function createBotCore({ store, gemini, config, logger = console, now = (
           ], config.historyLimit);
           return text(reply.text);
         } catch (err) {
-          logger.error('[chat] failed:', err?.message || err);
+          logger.error('[chat] Gemini error', describeGeminiError(err));
           return text(friendlyGeminiError(err));
         }
       });
@@ -116,8 +116,8 @@ export function createBotCore({ store, gemini, config, logger = console, now = (
         }
         return [{ type: 'image', buffer: result.image.buffer, mimeType: result.image.mimeType, caption: result.text.slice(0, 900) }];
       } catch (err) {
-        logger.error('[image] failed:', err?.message || err);
-        return text(friendlyGeminiError(err));
+        logger.error('[image] Gemini error', describeGeminiError(err));
+        return text(friendlyGeminiError(err, { feature: 'image' }));
       }
     },
 

@@ -1,5 +1,12 @@
 import * as chrono from 'chrono-node';
 
+// Chrono normally treats words like "eat", "est" or "pst" as timezone names, so
+// "4:16pm eat snacks" became 4:16pm East Africa Time and lost the word "eat".
+// Times always use the bot's timezone, so we turn timezone detection off.
+const parser = chrono.casual.clone();
+parser.refiners = parser.refiners.filter((r) => !/timezone/i.test(r.constructor.name));
+export const timezoneDetectionDisabled = parser.refiners.length < chrono.casual.refiners.length;
+
 const MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 
 /** Offset of an IANA timezone (e.g. "Asia/Kolkata") from UTC in minutes, at the given moment. */
@@ -21,7 +28,7 @@ export function parseReminder(input, { now = new Date(), timezone = 'UTC' } = {}
   const raw = (input || '').trim();
   if (!raw) return { error: 'empty' };
 
-  const results = chrono.parse(raw, { instant: now, timezone: timezoneOffsetMinutes(timezone, now) }, { forwardDate: true });
+  const results = parser.parse(raw, { instant: now, timezone: timezoneOffsetMinutes(timezone, now) }, { forwardDate: true });
   if (!results.length) return { error: 'no_time' };
 
   const hit = results[0];

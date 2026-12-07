@@ -51,10 +51,26 @@ export function extractImage(response) {
   };
 }
 
+/** Short description of an SDK error for the server log (never shown to users). */
+export function describeGeminiError(err) {
+  const status = err?.status ?? err?.code ?? 'no status';
+  return `${status}: ${String(err?.message || err).replace(/\s+/g, ' ').slice(0, 600)}`;
+}
+
 /** Turns SDK errors into a short message that is safe to show to users. */
-export function friendlyGeminiError(err) {
+export function friendlyGeminiError(err, { feature = 'chat' } = {}) {
   const status = err?.status ?? err?.code;
-  if (status === 429) return 'The AI service is busy or the daily quota is used up. Please try again in a little while.';
+  const message = String(err?.message || '');
+  if (status === 429) {
+    // "limit: 0" means this API key has no free quota at all for the model (common for image models).
+    if (/limit:\s*0\b/.test(message)) {
+      return feature === 'image'
+        ? 'Image generation is not included in the free Gemini API tier. The bot owner needs to turn on billing for the API key in Google AI Studio.'
+        : 'This AI model is not available on the free Gemini API tier. The bot owner needs to turn on billing or pick another model.';
+    }
+    return 'The AI service is busy or the daily quota is used up. Please try again in a little while.';
+  }
+  if (status === 404) return 'The AI model set for this bot was not found. The bot owner needs to check the model name in the settings.';
   if (status === 400) return "The AI couldn't handle that request. Try rephrasing it.";
   if (status === 401 || status === 403) return 'The bot’s AI key is not working right now. The bot owner needs to check it.';
   if (status >= 500) return 'The AI service is having trouble right now. Please try again in a minute.';

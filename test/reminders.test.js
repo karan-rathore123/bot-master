@@ -78,3 +78,28 @@ test('scheduler sends due reminders once and retries failures', async () => {
   assert.equal(sent.length, 1, 'never sent twice');
   assert.equal((await store.reminders.listPending('telegram:42')).length, 0);
 });
+
+test('words that look like timezones are kept as part of the reminder', async () => {
+  const at = new Date('2026-12-07T10:45:00Z'); // 4:15 PM in India
+  const o = { now: at, timezone: 'Asia/Kolkata' };
+  const { timezoneDetectionDisabled } = await import('../src/core/reminderParser.js');
+  assert.ok(timezoneDetectionDisabled);
+
+  let r = parseReminder('today 4:16pm eat snacks', o);
+  assert.equal(r.text, 'eat snacks');
+  assert.equal(r.remindAt.toISOString(), '2026-12-07T10:46:00.000Z');
+
+  r = parseReminder('tomorrow 9am est taxes', o);
+  assert.equal(r.text, 'est taxes');
+  assert.equal(r.remindAt.toISOString(), '2026-12-08T03:30:00.000Z');
+
+  r = parseReminder('today 5pm ist meeting', o);
+  assert.equal(r.remindAt.toISOString(), '2026-12-07T11:30:00.000Z');
+});
+
+test('12-hour times with minutes are read in the bot timezone', () => {
+  const at = new Date('2026-12-07T10:45:00Z');
+  const r = parseReminder('6:30 pm call dad', { now: at, timezone: 'Asia/Kolkata' });
+  assert.equal(r.text, 'call dad');
+  assert.equal(r.remindAt.toISOString(), '2026-12-07T13:00:00.000Z');
+});
