@@ -23,6 +23,15 @@ export const HELP_TEXT = [
   '/help shows this message',
 ].join('\n');
 
+/** Backstop in case a network call never settles: fail after `ms` instead of hanging forever. */
+export function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(`Timed out after ${ms} ms`), { status: 'timeout' })), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 const REMINDER_ERRORS = {
   empty: 'Tell me when and what. Example: /reminder tomorrow 9am pay fees',
   no_time: "I couldn't find a time in that. Try something like: /reminder in 30 minutes call mom, or /reminder 15 Dec 6pm submit assignment",
@@ -36,7 +45,7 @@ const REMINDER_ERRORS = {
  * call these handlers and render the result. Every handler returns a list of replies:
  *   { type: 'text', text } or { type: 'image', buffer, mimeType, caption }
  */
-export function createBotCore({ store, gemini, images = gemini, config, logger = console, now = () => new Date() }) {
+export function createBotCore({ store, gemini, images = gemini, config, logger = console, now = () => new Date(), aiTimeoutMs = 75_000 }) {
   const chatLimiter = new RateLimiter([
     { windowMs: MINUTE, max: config.limits.chatPerMinute },
     { windowMs: DAY, max: config.limits.chatPerDay },
@@ -76,7 +85,7 @@ export function createBotCore({ store, gemini, images = gemini, config, logger =
       return serialize(key, async () => {
         try {
           const history = await store.conversations.get(key);
-          const reply = await gemini.chat({ systemInstruction: SYSTEM_INSTRUCTION, history, message: msg });
+          const reply = await withTimeout(gemini.chat({ systemInstruction: SYSTEM_INSTRUCTION, history, message: msg }), aiTimeoutMs);
           if (!reply.text) {
             return text(reply.blockReason
               ? "I can't help with that one. Try asking something else."
@@ -104,18 +113,21 @@ export function createBotCore({ store, gemini, images = gemini, config, logger =
       if (!p) return text('Describe the picture you want. Example: /create_image a cat astronaut on the moon');
       if (p.length > 2000) return text('That description is too long. Please keep it under 2000 characters.');
 
-      const limit = imageLimiter.take(userKey(user));
+      // Only successful images count toward the limit.
+      const key = userKey(user);
+      const limit = imageLimiter.check(key);
       if (!limit.ok) return text(`You've reached the image limit for now. You can make another one in ${formatWait(limit.retryAfterMs)}.`);
 
       try {
         const started = Date.now();
-        const result = await images.generateImage({ prompt: p });
+        const result = await withTimeout(images.generateImage({ prompt: p }), aiTimeoutMs);
         logger.log?.(`[image] generated in ${Date.now() - started} ms (${result.image ? `${result.image.buffer.length} bytes` : 'no image'})`);
         if (!result.image) {
           return text(result.text
             ? `I couldn't make that image. ${result.text}`
             : "I couldn't make that image. It may have been blocked by safety filters. Try a different description.");
         }
+        imageLimiter.record(key);
         return [{ type: 'image', buffer: result.image.buffer, mimeType: result.image.mimeType, caption: result.text.slice(0, 900) }];
       } catch (err) {
         logger.error('[image] error', describeGeminiError(err));

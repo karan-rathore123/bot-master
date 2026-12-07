@@ -4,7 +4,7 @@ import { GoogleGenAI } from '@google/genai';
  * Thin wrapper around the Gemini SDK so the rest of the code (and the tests)
  * only depend on two functions: chat() and generateImage().
  */
-export function createGeminiClient({ apiKey, chatModel, imageModel }) {
+export function createGeminiClient({ apiKey, chatModel, imageModel, timeoutMs = 60_000 }) {
   const ai = new GoogleGenAI({ apiKey });
 
   return {
@@ -16,7 +16,7 @@ export function createGeminiClient({ apiKey, chatModel, imageModel }) {
       const response = await ai.models.generateContent({
         model: chatModel,
         contents,
-        config: { systemInstruction },
+        config: { systemInstruction, abortSignal: AbortSignal.timeout(timeoutMs) },
       });
       return { text: response.text || '', blockReason: response.promptFeedback?.blockReason };
     },
@@ -25,7 +25,7 @@ export function createGeminiClient({ apiKey, chatModel, imageModel }) {
       const response = await ai.models.generateContent({
         model: imageModel,
         contents: prompt,
-        config: { responseModalities: ['TEXT', 'IMAGE'] },
+        config: { responseModalities: ['TEXT', 'IMAGE'], abortSignal: AbortSignal.timeout(timeoutMs) },
       });
       return extractImage(response);
     },
@@ -61,6 +61,11 @@ export function describeGeminiError(err) {
 export function friendlyGeminiError(err, { feature = 'chat' } = {}) {
   const status = err?.status ?? err?.code;
   const message = String(err?.message || '');
+  if (status === 'timeout' || err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+    return feature === 'image'
+      ? 'Making the image took too long. Please try again.'
+      : 'The AI took too long to answer. Please try again.';
+  }
   if (status === 429) {
     // "limit: 0" means this API key has no free quota at all for the model (common for image models).
     if (/limit:\s*0\b/.test(message)) {

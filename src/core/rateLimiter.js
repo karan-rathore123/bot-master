@@ -11,6 +11,19 @@ export class RateLimiter {
     this.longestWindow = Math.max(0, ...this.rules.map((r) => r.windowMs));
   }
 
+  /** Like take(), but doesn't record anything. Use with record() to count only successful work. */
+  check(key) {
+    const res = this.take(key);
+    if (res.ok) this.hits.get(key).pop();
+    return res;
+  }
+
+  record(key) {
+    const list = this.hits.get(key) || [];
+    list.push(this.now());
+    this.hits.set(key, list);
+  }
+
   /** Returns { ok: true } or { ok: false, retryAfterMs } and records the hit only when allowed. */
   take(key) {
     const t = this.now();

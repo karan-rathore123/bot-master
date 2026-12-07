@@ -52,3 +52,16 @@ test('plain 429 still says busy', async () => {
   assert.match(friendlyGeminiError({ status: 429, message: 'Resource exhausted' }, { feature: 'image' }), /busy/);
   assert.match(friendlyGeminiError({ status: 404, message: 'not found' }), /model/);
 });
+
+test('failed images do not count toward the limit', async () => {
+  let fail = true;
+  const { core } = setup({ gemini: { async generateImage() {
+    if (fail) { const e = new Error('boom'); e.status = 500; throw e; }
+    return { image: { buffer: Buffer.from('png'), mimeType: 'image/png' }, text: '' };
+  } } });
+  for (let i = 0; i < 5; i += 1) await core.createImage(user, 'x');
+  fail = false;
+  assert.equal((await core.createImage(user, 'x'))[0].type, 'image');
+  assert.equal((await core.createImage(user, 'x'))[0].type, 'image');
+  assert.match((await core.createImage(user, 'x'))[0].text, /image limit/);
+});

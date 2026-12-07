@@ -14,9 +14,15 @@ function toUser(ctx) {
 
 /** Shows "typing..." (or "sending photo...") until the work is done. */
 async function withChatAction(ctx, action, fn) {
-  const send = () => ctx.sendChatAction(action).catch(() => {});
+  const startedAt = Date.now();
+  let timer;
+  const send = () => {
+    // Never show "typing..." for more than 2 minutes, even if something gets stuck.
+    if (Date.now() - startedAt > 120_000) return clearInterval(timer);
+    ctx.sendChatAction(action).catch(() => {});
+  };
   send();
-  const timer = setInterval(send, 4500);
+  timer = setInterval(send, 4500);
   try {
     return await fn();
   } finally {
@@ -86,10 +92,21 @@ async function sendReplies(ctx, replies, { token, logger }) {
  * Connects Telegram to the platform-independent core.
  * Returns { bot, send } where send(chatId, text) is used by the reminder scheduler.
  */
-export function createTelegramAdapter({ token, core, logger = console }) {
-  const bot = new Telegraf(token, { handlerTimeout: 180_000 });
+export function createTelegramAdapter({ token, core, logger = console, telegramOptions }) {
+  const bot = new Telegraf(token, { handlerTimeout: 180_000, telegram: telegramOptions });
   const opts = { token, logger };
   const send = (ctx, replies) => sendReplies(ctx, replies, opts);
+
+  const onError = (err, ctx) => {
+    logger.error(`[telegram] error handling update ${ctx.update?.update_id}:`, (err?.message || String(err)).replaceAll(token, '[TOKEN]'));
+    ctx.reply('Sorry, something went wrong. Please try again.').catch(() => {});
+  };
+
+  // Telegraf waits for each batch of updates to finish before fetching more, so one slow
+  // AI call would freeze the bot for everyone. Run each update in the background instead.
+  bot.use((ctx, next) => {
+    next().catch((err) => onError(err, ctx));
+  });
 
   bot.start((ctx) => send(ctx, core.help()));
   bot.help((ctx) => send(ctx, core.help()));
@@ -124,10 +141,7 @@ export function createTelegramAdapter({ token, core, logger = console }) {
     if (ctx.chat.type === 'private') return ctx.reply('For now I can only read text messages. Send /help to see what I can do.');
   });
 
-  bot.catch((err, ctx) => {
-    logger.error(`[telegram] error handling update ${ctx.update?.update_id}:`, err?.message || err);
-    ctx.reply('Sorry, something went wrong. Please try again.').catch(() => {});
-  });
+  bot.catch(onError);
 
   return {
     bot,
