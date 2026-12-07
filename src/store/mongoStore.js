@@ -25,6 +25,12 @@ const reminderSchema = new mongoose.Schema(
 );
 reminderSchema.index({ status: 1, remindAt: 1 });
 
+// When each user last wrote to the bot. WhatsApp needs this for its 24-hour reply window.
+const contactSchema = new mongoose.Schema({
+  userKey: { type: String, required: true, unique: true },
+  lastSeenAt: { type: Date, required: true },
+});
+
 function toPlain(doc) {
   if (!doc) return doc;
   const { _id, __v, ...rest } = doc.toObject ? doc.toObject() : doc;
@@ -35,6 +41,7 @@ export async function createMongoStore(uri) {
   const conn = await mongoose.createConnection(uri).asPromise();
   const Conversation = conn.model('Conversation', conversationSchema);
   const Reminder = conn.model('Reminder', reminderSchema);
+  const Contact = conn.model('Contact', contactSchema);
 
   return {
     kind: 'mongo',
@@ -56,6 +63,16 @@ export async function createMongoStore(uri) {
       },
       async clear(userKey) {
         await Conversation.deleteOne({ userKey });
+      },
+    },
+
+    contacts: {
+      async touch(userKey, at) {
+        await Contact.updateOne({ userKey }, { lastSeenAt: at }, { upsert: true });
+      },
+      async lastSeen(userKey) {
+        const doc = await Contact.findOne({ userKey }).lean();
+        return doc ? doc.lastSeenAt : null;
       },
     },
 

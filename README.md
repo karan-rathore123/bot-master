@@ -1,14 +1,14 @@
 # Bot Master
 
-An AI chat bot for Telegram and Discord, powered by Google Gemini.
+An AI chat bot for Telegram, Discord and WhatsApp, powered by Google Gemini.
 
 - **Chat**: just type a message and it answers like Gemini. It remembers the last few messages of your conversation.
 - **Images**: `/create_image <description>` makes a picture and sends it right in the chat (Cloudflare Workers AI by default, or Gemini).
 - **Search**: `/find <topic>` searches the web (Gemini with Google Search) and replies with a short answer and a photo from Wikipedia.
 - **Reminders**: `/reminder <when> <what>` saves a reminder and the bot messages you when it's due.
 
-The bot logic is kept separate from each chat app. Telegram and Discord run together from one `npm start`;
-Slack or WhatsApp can be added later as small adapters.
+The bot logic is kept separate from each chat app. Telegram, Discord and WhatsApp run together from one `npm start`;
+Slack can be added later as a small adapter.
 
 ## Commands
 
@@ -30,12 +30,15 @@ In group chats the bot only answers when you mention it (`@yourbot ...`) or repl
 
 On Discord the same commands are slash commands: type `/` and pick one from the list. See [Using it on Discord](#using-it-on-discord).
 
+On WhatsApp you type the commands as normal messages, for example `/find taj mahal` or `/reminder 5pm gym`. See [WhatsApp setup](#whatsapp-setup).
+
 ## What you need
 
 1. **Node.js 20 or newer**
-2. **A Telegram bot token** and/or **a Discord bot token**. You need at least one.
+2. **At least one chat app**: a Telegram bot token, a Discord bot token, and/or WhatsApp settings from Meta.
    - Telegram: talk to [@BotFather](https://t.me/BotFather), send `/newbot`, and copy the token.
    - Discord: see [Discord setup](#discord-setup) below.
+   - WhatsApp: see [WhatsApp setup](#whatsapp-setup) below.
 3. **A Gemini API key** for chat: create one at [Google AI Studio](https://aistudio.google.com/apikey).
    Note: a Gemini Pro (app) subscription does *not* pay for API use. The API has its own free tier and billing.
 4. **A Cloudflare account** for images (free). Gemini image models are not on the free API tier, so the bot uses
@@ -109,6 +112,113 @@ Nothing else is needed: no web address, port forwarding or webhook. The bot conn
   `/create_image` and `/find` answers are visible to the whole channel.
 - Chat history, limits and reminders are kept per person per app, so your Discord chat and Telegram chat are separate.
 
+## WhatsApp setup
+
+WhatsApp uses Meta's official **WhatsApp Cloud API**. It is different from Telegram and Discord in two ways:
+
+- **Meta sends messages to the bot** through a *webhook*: a public web address. On your own PC you get one from a
+  free tunnel (step 5). Once the bot is hosted online, you use the host's address instead.
+- **The 24-hour rule.** A bot may send normal messages only within 24 hours of the person's last message. After that,
+  Meta only allows pre-approved *message templates*. Bot Master handles this for reminders automatically (step 7).
+
+### 1. Create the Meta app (about 10 minutes)
+
+1. Go to [developers.facebook.com](https://developers.facebook.com/), log in with Facebook, and click **Get Started**
+   to register as a developer if you haven't yet.
+2. Click **My Apps > Create App**. Pick the use case **Connect with customers through WhatsApp**
+   (or app type **Business** if you are asked for a type). Name it, for example *Bot Master*.
+3. When asked for a business portfolio, pick yours or let Meta create one. Finish creating the app.
+4. In the app's left menu open **WhatsApp > API Setup** (sometimes called *Quickstart*). Meta gives you a free
+   **test phone number**.
+
+### 2. Allow your own number (the test number can message up to 5 numbers)
+
+On the **API Setup** page, find the **To** box, click **Manage phone number list**, add your WhatsApp number with the
+country code (for example `+91 98xxxxxxxx`) and type in the code WhatsApp sends you.
+Only numbers on this list can talk to the bot while you use the test number.
+
+### 3. Copy the four values into `.env`
+
+| `.env` name | Where to find it |
+|---|---|
+| `WHATSAPP_PHONE_NUMBER_ID` | **WhatsApp > API Setup**, under the test number: *Phone number ID* (a long number, not the phone number itself) |
+| `WHATSAPP_ACCESS_TOKEN` | **WhatsApp > API Setup > Generate access token**. This one expires after **24 hours**; see step 4 for a permanent one |
+| `WHATSAPP_APP_SECRET` | **App settings > Basic > App secret > Show** |
+| `WHATSAPP_VERIFY_TOKEN` | **Make this up yourself**, any password-like text, for example `bm-verify-83jd02`. You'll type the same text into Meta in step 6 |
+
+### 4. Make a permanent access token (recommended)
+
+The token from the API Setup page stops working after a day (the bot then logs *"The access token is invalid or expired"*). For a token that doesn't expire:
+
+1. Open [business.facebook.com/settings](https://business.facebook.com/settings) and pick your business.
+2. **Users > System users > Add**. Give it a name and the **Admin** role.
+3. Click the new user, then **Assign assets**: pick **Apps > Bot Master** (full control) and
+   **WhatsApp accounts > your account** (full control).
+4. Click **Generate token**, pick the Bot Master app, set expiry to **Never**, and tick the permissions
+   `whatsapp_business_messaging` and `whatsapp_business_management`.
+5. Copy the token into `WHATSAPP_ACCESS_TOKEN`.
+
+### 5. Start the bot and a tunnel (for testing on your PC)
+
+In one Git Bash window start the bot:
+
+```bash
+npm start
+```
+
+You should see `[whatsapp] using number +1 555 ...` and `Web server on port 3000 (health check and WhatsApp webhook)`.
+
+In a **second** window start a tunnel so Meta can reach your PC. Cloudflare's is free and needs no account:
+
+```bash
+winget install --id Cloudflare.cloudflared      # once (or download it from Cloudflare's website)
+cloudflared tunnel --url http://localhost:3000
+```
+
+It prints an address like `https://random-words.trycloudflare.com`. Keep both windows open.
+This address changes every time you restart cloudflared, so repeat step 6 each time.
+
+ngrok works too: sign up at [ngrok.com](https://ngrok.com/), install it, run `ngrok config add-authtoken YOUR_TOKEN`
+once, then `ngrok http 3000`. Its free plan gives you one fixed address, so you only set up step 6 once.
+
+### 6. Connect the webhook in Meta
+
+1. In the app's left menu open **WhatsApp > Configuration**.
+2. Under **Webhook** click **Edit**:
+   - **Callback URL**: your tunnel address plus `/webhooks/whatsapp`, for example
+     `https://random-words.trycloudflare.com/webhooks/whatsapp`
+   - **Verify token**: exactly the text you put in `WHATSAPP_VERIFY_TOKEN`
+3. Click **Verify and save**. The bot's terminal shows `[whatsapp] webhook verified by Meta.`
+   (If Meta says it couldn't verify, check that the bot and the tunnel are both running and the token matches.)
+4. Under **Webhook fields** click **Manage** and **Subscribe** to **messages**.
+
+Now send `hi` from your phone to the test number in WhatsApp. The bot answers. Try `/help`, `/find taj mahal`,
+`/create_image a cat astronaut` and `/reminder in 2 minutes drink water`.
+
+### 7. Reminder template (for reminders more than 24 hours away)
+
+Reminders due within 24 hours of your last message arrive as normal messages. For later ones, create a template once:
+
+1. Open [WhatsApp Manager](https://business.facebook.com/wa/manage/message-templates/) **> Message templates > Create template**.
+2. Category **Utility**. Name **`reminder_alert`** (lowercase and underscores only). Language **English**.
+3. **Body**: `⏰ Reminder: {{1}}`. When asked for a sample for `{{1}}`, type something like `pay fees`.
+   Leave header, footer and buttons empty.
+4. Submit. Approval usually takes minutes, sometimes a few hours. The status changes to **Active**.
+5. In `.env` set `WHATSAPP_REMINDER_TEMPLATE=reminder_alert`. If you picked a language other than plain
+   *English*, set `WHATSAPP_TEMPLATE_LANGUAGE` to its code (for example `en_US` for English (US), `hi` for Hindi).
+
+The bot remembers when each person last wrote. Inside the 24 hours it sends a normal message; after that it uses the
+template. If Meta still refuses a normal message because the window closed, the bot resends it with the template.
+Without a template, late reminders are attempted as normal messages and WhatsApp will usually refuse them.
+Meta charges a small fee for template messages outside the free window; see Meta's WhatsApp pricing page for your country.
+
+### Going live later
+
+The test number only talks to the 5 numbers on your list. To let anyone message the bot: host it online (Render or
+Railway, see [Deploy](#deploy-render-railway-or-similar)) and use `https://your-app.onrender.com/webhooks/whatsapp` as the
+Callback URL, add a real phone number under **WhatsApp > API Setup**, and complete **business verification** in Meta's
+Business Settings. A number used with the API can't be used in the normal WhatsApp app at the same time.
+
 ## Run it on your computer
 
 ```bash
@@ -117,15 +227,30 @@ cp .env.example .env     # then open .env and fill in your keys
 npm start
 ```
 
-Open your bot in Telegram and send `/start`, or type `/help` in Discord.
-The terminal shows which apps connected, for example `Bot is running on telegram and discord`.
+Open your bot in Telegram and send `/start`, type `/help` in Discord, or send `/help` to your WhatsApp test number.
+The terminal shows which apps connected, for example `Bot is running on telegram, discord, whatsapp`.
+
+If `git pull` complains that `package-lock.json` would be overwritten, throw away the local copy and pull again:
+
+```bash
+git checkout -- package-lock.json
+git pull
+npm install
+```
 
 ## Settings (`.env`)
 
 | Name | Required | Default | Meaning |
 |---|---|---|---|
-| `TELEGRAM_BOT_TOKEN` | one of these two | | Token from BotFather. Telegram starts only when set |
-| `DISCORD_TOKEN` | one of these two | | Bot token from the Discord Developer Portal. Discord starts only when set |
+| `TELEGRAM_BOT_TOKEN` | one chat app | | Token from BotFather. Telegram starts only when set |
+| `DISCORD_TOKEN` | one chat app | | Bot token from the Discord Developer Portal. Discord starts only when set |
+| `WHATSAPP_ACCESS_TOKEN` | one chat app | | Meta access token. WhatsApp starts only when this and the Phone Number ID are set |
+| `WHATSAPP_PHONE_NUMBER_ID` | for WhatsApp | | Phone Number ID from WhatsApp > API Setup |
+| `WHATSAPP_APP_SECRET` | for WhatsApp | | App secret, used to check that webhook calls really come from Meta |
+| `WHATSAPP_VERIFY_TOKEN` | for WhatsApp | | Text you make up and also type into Meta's webhook settings |
+| `WHATSAPP_REMINDER_TEMPLATE` | recommended | | Name of your approved template for reminders after 24 hours, e.g. `reminder_alert` |
+| `WHATSAPP_TEMPLATE_LANGUAGE` | no | `en` | Language code of that template |
+| `WHATSAPP_GRAPH_VERSION` | no | `v26.0` | Meta Graph API version |
 | `GEMINI_API_KEY` | yes | | Key from Google AI Studio |
 | `MONGODB_URI` | recommended | | MongoDB connection string |
 | `GEMINI_CHAT_MODEL` | no | `gemini-3.8-flash` | Model used for chat and `/find` |
@@ -143,7 +268,7 @@ The terminal shows which apps connected, for example `Bot is running on telegram
 | `IMAGE_LIMIT_PER_HOUR` / `IMAGE_LIMIT_PER_DAY` | no | `3` / `10` | Image limits per user |
 | `FIND_LIMIT_PER_MINUTE` / `FIND_LIMIT_PER_DAY` | no | `3` / `30` | `/find` limits per user |
 | `MAX_PENDING_REMINDERS` | no | `25` | Upcoming reminders allowed per user |
-| `PORT` | no | `3000` | Port for the health check (`GET /` returns `ok`) |
+| `PORT` | no | `3000` | Port for the web server: health check (`GET /` returns `ok`) and the WhatsApp webhook (`/webhooks/whatsapp`) |
 
 The limits stop one person from using up your Gemini quota or bill. Set a limit to `0` to turn it off.
 
@@ -156,6 +281,7 @@ The limits stop one person from using up your Gemini quota or bill. Set a limit 
 3. Add the settings above as environment variables in the host's dashboard.
 4. Run **only one** copy of the bot. Telegram allows one polling connection per token, and two Discord copies
    would both answer every command.
+5. For WhatsApp, set the Callback URL in Meta to `https://<your-service-address>/webhooks/whatsapp`.
 
 On Render's free plan the service sleeps when idle, which pauses reminders. Use a paid instance, or a free uptime pinger hitting the health URL, if reminders need to be on time.
 
@@ -187,6 +313,7 @@ src/
   adapters/
     telegram/               turns Telegram messages into core calls
     discord/                turns Discord slash commands and messages into core calls
+    whatsapp/               WhatsApp webhook, Cloud API calls, 24-hour rule and templates
 test/                       automated tests
 ```
 
@@ -199,4 +326,5 @@ Each app gets a folder in `src/adapters/` that:
 2. Sends back the replies the core returns: `{ type: 'text', text }` or `{ type: 'image', buffer, caption }`.
 3. Provides a `send(chatId, text)` function, added to `senders` in `src/index.js` so reminders can be delivered on that app.
 
-`src/adapters/discord/discordAdapter.js` is a complete example. Slack (Bolt) can be added the same way in one file. WhatsApp needs the WhatsApp Business Cloud API from Meta, which requires a verified Meta business account and a public webhook URL.
+`src/adapters/discord/discordAdapter.js` is a complete example. Slack (Bolt) can be added the same way in one file.
+`src/adapters/whatsapp/whatsappAdapter.js` shows an app that receives messages through a webhook on the bot's web server.

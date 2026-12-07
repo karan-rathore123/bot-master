@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 export function createMemoryStore() {
   const conversations = new Map();
   const reminders = new Map();
+  const lastSeen = new Map();
 
   return {
     kind: 'memory',
@@ -22,6 +23,16 @@ export function createMemoryStore() {
       },
       async clear(userKey) {
         conversations.delete(userKey);
+      },
+    },
+
+    // When each user last wrote to the bot. WhatsApp needs this for its 24-hour reply window.
+    contacts: {
+      async touch(userKey, at) {
+        lastSeen.set(userKey, at);
+      },
+      async lastSeen(userKey) {
+        return lastSeen.get(userKey) || null;
       },
     },
 

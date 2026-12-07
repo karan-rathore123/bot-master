@@ -19,6 +19,17 @@ export const config = {
   telegramToken: (process.env.TELEGRAM_BOT_TOKEN || '').trim(),
   // Discord starts only when this is set. See the README for the Developer Portal steps.
   discordToken: (process.env.DISCORD_TOKEN || '').trim(),
+  // WhatsApp (Meta Cloud API) starts only when the access token and Phone Number ID are set.
+  whatsapp: {
+    accessToken: (process.env.WHATSAPP_ACCESS_TOKEN || '').trim(),
+    phoneNumberId: (process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim(),
+    appSecret: (process.env.WHATSAPP_APP_SECRET || '').trim(),
+    verifyToken: (process.env.WHATSAPP_VERIFY_TOKEN || '').trim(),
+    // Approved message template used for reminders after the 24-hour window. Empty = no template.
+    reminderTemplate: (process.env.WHATSAPP_REMINDER_TEMPLATE || '').trim(),
+    templateLanguage: (process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'en').trim(),
+    graphVersion: (process.env.WHATSAPP_GRAPH_VERSION || 'v26.0').trim(),
+  },
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   mongoUri: cleanMongoUri(process.env.MONGODB_URI),
   chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
@@ -49,9 +60,22 @@ export const config = {
   port: int('PORT', 3000),
 };
 
+export function whatsappEnabled() {
+  return Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId);
+}
+
 export function assertRequired() {
   const missing = [];
-  if (!config.telegramToken && !config.discordToken) missing.push('TELEGRAM_BOT_TOKEN or DISCORD_TOKEN');
+  const wa = config.whatsapp;
+  const whatsappOn = Boolean(wa.accessToken || wa.phoneNumberId);
+  if (!config.telegramToken && !config.discordToken && !whatsappOn) {
+    missing.push('TELEGRAM_BOT_TOKEN, DISCORD_TOKEN or the WHATSAPP_ settings');
+  }
+  if (whatsappOn) {
+    for (const [key, name] of [['accessToken', 'WHATSAPP_ACCESS_TOKEN'], ['phoneNumberId', 'WHATSAPP_PHONE_NUMBER_ID'], ['appSecret', 'WHATSAPP_APP_SECRET'], ['verifyToken', 'WHATSAPP_VERIFY_TOKEN']]) {
+      if (!wa[key]) missing.push(name);
+    }
+  }
   if (!config.geminiApiKey) missing.push('GEMINI_API_KEY');
   if (config.mongoUri && !/^mongodb(\+srv)?:\/\//.test(config.mongoUri)) {
     throw new Error(

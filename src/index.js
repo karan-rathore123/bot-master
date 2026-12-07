@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { config, assertRequired } from './config.js';
+import { config, assertRequired, whatsappEnabled } from './config.js';
 import { createGeminiClient } from './core/gemini.js';
 import { createBotCore } from './core/botCore.js';
 import { createCloudflareImageClient } from './core/cloudflareImages.js';
@@ -11,6 +11,7 @@ import { createMemoryStore } from './store/memoryStore.js';
 import { createMongoStore } from './store/mongoStore.js';
 import { createTelegramAdapter } from './adapters/telegram/telegramAdapter.js';
 import { createDiscordAdapter } from './adapters/discord/discordAdapter.js';
+import { createWhatsAppAdapter } from './adapters/whatsapp/whatsappAdapter.js';
 
 async function main() {
   assertRequired();
@@ -57,16 +58,19 @@ async function main() {
   const adapters = {};
   if (config.telegramToken) adapters.telegram = createTelegramAdapter({ token: config.telegramToken, core });
   if (config.discordToken) adapters.discord = createDiscordAdapter({ token: config.discordToken, core });
+  if (whatsappEnabled()) adapters.whatsapp = createWhatsAppAdapter({ ...config.whatsapp, core, store });
   const senders = Object.fromEntries(Object.entries(adapters).map(([name, a]) => [name, a.send]));
 
   const scheduler = createScheduler({ store, senders });
 
-  // Small health endpoint so hosts like Render or Railway can see the bot is alive.
+  // Web server: WhatsApp's webhook, plus a small health endpoint so hosts like
+  // Render or Railway can see the bot is alive.
   const server = http.createServer((req, res) => {
+    if (adapters.whatsapp?.handleHttp(req, res)) return;
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok');
   });
-  server.listen(config.port, () => console.log(`Health check on port ${config.port}`));
+  server.listen(config.port, () => console.log(`Web server on port ${config.port} (health check${adapters.whatsapp ? ' and WhatsApp webhook' : ''})`));
 
   // If one app fails to start, keep the others running.
   for (const [name, adapter] of Object.entries(adapters)) {
@@ -82,7 +86,7 @@ async function main() {
   scheduler.start();
   const imageModel = config.imageProvider === 'cloudflare' ? `Cloudflare ${config.cloudflareImageModel}` : `Gemini ${config.imageModel}`;
   const chatNames = chatProviders.map((p) => (p.name === 'gemini' ? `Gemini ${config.chatModel}` : `Cloudflare ${config.cloudflareTextModel}`)).join(' -> ');
-  console.log(`Bot is running on ${Object.keys(adapters).join(' and ')} (chat: ${chatNames}, images: ${imageModel}).`);
+  console.log(`Bot is running on ${Object.keys(adapters).join(', ')} (chat: ${chatNames}, images: ${imageModel}).`);
 
   const shutdown = async (signal) => {
     console.log(`${signal} received, shutting down...`);

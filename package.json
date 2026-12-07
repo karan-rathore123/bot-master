@@ -1,7 +1,7 @@
 {
   "name": "bot-master",
   "version": "1.0.0",
-  "description": "AI chat bot with Gemini chat, image generation and reminders. Telegram first; Discord, Slack and WhatsApp can be added as adapters.",
+  "description": "AI chat bot with Gemini chat, image generation and reminders on Telegram, Discord and WhatsApp.",
   "type": "module",
   "main": "src/index.js",
   "engines": {
