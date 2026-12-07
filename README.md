@@ -44,6 +44,10 @@ Free Gemini API keys have per-model limits, and some models have no free quota a
 answers "not found" or "quota exceeded", the bot automatically tries the models in `GEMINI_CHAT_FALLBACK_MODELS`
 and keeps using the first one that works. The terminal shows `[gemini] using model ...` when that happens.
 
+If every Gemini model is out of quota, chat switches to Cloudflare Workers AI (Llama 3.3) using the same
+Cloudflare keys as images, and skips Gemini for 10 minutes before trying it again. If that fails too,
+the bot asks people to use a command instead.
+
 `/find` uses Gemini's Google Search grounding, which has a small free daily allowance. When it runs out,
 `/find` still answers with Wikipedia's summary and photo.
 
@@ -81,7 +85,9 @@ Open your bot in Telegram and send `/start`.
 | `GEMINI_API_KEY` | yes | | Key from Google AI Studio |
 | `MONGODB_URI` | recommended | | MongoDB connection string |
 | `GEMINI_CHAT_MODEL` | no | `gemini-3.8-flash` | Model used for chat and `/find` |
-| `GEMINI_CHAT_FALLBACK_MODELS` | no | `gemini-flash-latest,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash` | Tried in order if the chat model has no quota for your key |
+| `CHAT_PROVIDERS` | no | `gemini,cloudflare` | Chat services tried in order. Use `cloudflare` alone to skip Gemini |
+| `CLOUDFLARE_TEXT_MODEL` | no | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Cloudflare model used for chat when Gemini is unavailable |
+| `GEMINI_CHAT_FALLBACK_MODELS` | no | `gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite` | Tried in order if the chat model has no quota for your key |
 | `CLOUDFLARE_ACCOUNT_ID` | for images | | Your Cloudflare account ID |
 | `CLOUDFLARE_API_TOKEN` | for images | | Cloudflare API token with Workers AI access |
 | `IMAGE_PROVIDER` | no | auto | `cloudflare` or `gemini`. Auto picks Cloudflare when its two values are set |
@@ -123,6 +129,8 @@ src/
   core/                     logic shared by every chat app
     botCore.js              chat, images, reminders, limits
     gemini.js               talks to the Gemini API
+    chatRouter.js           tries chat services in order (Gemini, then Cloudflare)
+    cloudflareText.js       chat with Cloudflare Workers AI (Llama)
     cloudflareImages.js     makes images with Cloudflare Workers AI
     wikipedia.js            finds photos and summaries for /find (free, no key)
     reminderParser.js       understands "tomorrow 9am pay fees"

@@ -21,7 +21,7 @@ export const config = {
   mongoUri: cleanMongoUri(process.env.MONGODB_URI),
   chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
   // Tried in order when the chat model has no quota for this key (comma separated).
-  chatFallbackModels: (process.env.GEMINI_CHAT_FALLBACK_MODELS || 'gemini-flash-latest,gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-2.5-flash')
+  chatFallbackModels: (process.env.GEMINI_CHAT_FALLBACK_MODELS || 'gemini-3.6-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite')
     .split(',').map((m) => m.trim()).filter(Boolean),
   imageModel: process.env.GEMINI_IMAGE_MODEL || 'gemini-3.1-flash-image',
   // Which service makes /create_image pictures: "cloudflare" or "gemini".
@@ -29,6 +29,9 @@ export const config = {
   imageProvider: (process.env.IMAGE_PROVIDER || (process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_API_TOKEN ? 'cloudflare' : 'gemini')).trim().toLowerCase(),
   cloudflareAccountId: (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim(),
   cloudflareApiToken: (process.env.CLOUDFLARE_API_TOKEN || '').trim(),
+  cloudflareTextModel: (process.env.CLOUDFLARE_TEXT_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast').trim(),
+  // Chat providers in the order they are tried. Cloudflare is skipped if its keys are missing.
+  chatProviders: (process.env.CHAT_PROVIDERS || 'gemini,cloudflare').split(',').map((p) => p.trim().toLowerCase()).filter(Boolean),
   cloudflareImageModel: (process.env.CLOUDFLARE_IMAGE_MODEL || '@cf/black-forest-labs/flux-1-schnell').trim(),
   defaultTimezone: process.env.DEFAULT_TIMEZONE || 'Asia/Kolkata',
   historyLimit: int('CHAT_HISTORY_LIMIT', 20),

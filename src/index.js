@@ -4,6 +4,8 @@ import { createGeminiClient } from './core/gemini.js';
 import { createBotCore } from './core/botCore.js';
 import { createCloudflareImageClient } from './core/cloudflareImages.js';
 import { createWikipediaClient } from './core/wikipedia.js';
+import { createCloudflareTextClient } from './core/cloudflareText.js';
+import { createChatRouter } from './core/chatRouter.js';
 import { createScheduler } from './core/scheduler.js';
 import { createMemoryStore } from './store/memoryStore.js';
 import { createMongoStore } from './store/mongoStore.js';
@@ -34,7 +36,20 @@ async function main() {
       model: config.cloudflareImageModel,
     })
     : gemini;
-  const core = createBotCore({ store, gemini, images, wikipedia: createWikipediaClient(), config });
+  const hasCloudflare = Boolean(config.cloudflareAccountId && config.cloudflareApiToken);
+  const chatClients = {
+    gemini,
+    cloudflare: hasCloudflare
+      ? createCloudflareTextClient({ accountId: config.cloudflareAccountId, apiToken: config.cloudflareApiToken, model: config.cloudflareTextModel })
+      : null,
+  };
+  const chatProviders = config.chatProviders
+    .filter((name) => chatClients[name])
+    .map((name) => ({ name, client: chatClients[name] }));
+  if (!chatProviders.length) throw new Error('No usable chat provider. Check CHAT_PROVIDERS and your keys.');
+  const chatAi = createChatRouter({ providers: chatProviders });
+
+  const core = createBotCore({ store, gemini: chatAi, images, wikipedia: createWikipediaClient(), config });
 
   // Each chat app is an adapter. Add Discord, Slack or WhatsApp here later.
   const telegram = createTelegramAdapter({ token: config.telegramToken, core });
@@ -52,7 +67,8 @@ async function main() {
   await telegram.launch();
   scheduler.start();
   const imageModel = config.imageProvider === 'cloudflare' ? `Cloudflare ${config.cloudflareImageModel}` : `Gemini ${config.imageModel}`;
-  console.log(`Bot is running (chat: Gemini ${config.chatModel}, images: ${imageModel}).`);
+  const chatNames = chatProviders.map((p) => (p.name === 'gemini' ? `Gemini ${config.chatModel}` : `Cloudflare ${config.cloudflareTextModel}`)).join(' -> ');
+  console.log(`Bot is running (chat: ${chatNames}, images: ${imageModel}).`);
 
   const shutdown = async (signal) => {
     console.log(`${signal} received, shutting down...`);

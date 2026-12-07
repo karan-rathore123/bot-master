@@ -7,12 +7,12 @@ import { GoogleGenAI } from '@google/genai';
  * Two things matter for the free tier:
  * - The SDK retries 429 (quota) errors up to 5 times with waits of up to a minute,
  *   which looks like the bot hanging. We only retry real server hiccups (5xx), once.
- * - Some models have no free quota. If the chosen chat model answers 404 or 429,
+ * - Some models have no free quota. If the chosen chat model answers 404, 429 or 503,
  *   we try the next model in the list and remember the first one that works.
  */
-export const DEFAULT_CHAT_FALLBACKS = ['gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash'];
+export const DEFAULT_CHAT_FALLBACKS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
-export function createGeminiClient({ apiKey, chatModel, fallbackModels = DEFAULT_CHAT_FALLBACKS, imageModel, timeoutMs = 60_000, logger = console, ai: injectedAi }) {
+export function createGeminiClient({ apiKey, chatModel, fallbackModels = DEFAULT_CHAT_FALLBACKS, imageModel, timeoutMs = 30_000, logger = console, ai: injectedAi }) {
   const ai = injectedAi || new GoogleGenAI({
     apiKey,
     httpOptions: { retryOptions: { attempts: 2, httpStatusCodes: [500, 502, 503, 504] } },
@@ -39,7 +39,7 @@ export function createGeminiClient({ apiKey, chatModel, fallbackModels = DEFAULT
         lastError = err;
         const status = err?.status ?? err?.code;
         logger.error(`[gemini] ${model} failed: ${describeGeminiError(err)}`);
-        if (status === 404 || status === 429) {
+        if (status === 404 || status === 429 || status === 503) {
           if (workingModel === model) workingModel = null;
           continue; // try the next model
         }
@@ -50,6 +50,7 @@ export function createGeminiClient({ apiKey, chatModel, fallbackModels = DEFAULT
   }
 
   return {
+    name: 'gemini',
     async chat({ systemInstruction, history, message }) {
       const contents = [
         ...history.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),

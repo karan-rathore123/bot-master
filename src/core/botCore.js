@@ -54,7 +54,7 @@ const REMINDER_ERRORS = {
  * call these handlers and render the result. Every handler returns a list of replies:
  *   { type: 'text', text } or { type: 'image', buffer, mimeType, caption }
  */
-export function createBotCore({ store, gemini, images = gemini, wikipedia = null, config, logger = console, now = () => new Date(), aiTimeoutMs = 75_000 }) {
+export function createBotCore({ store, gemini, images = gemini, wikipedia = null, config, logger = console, now = () => new Date(), aiTimeoutMs = 100_000 }) {
   const chatLimiter = new RateLimiter([
     { windowMs: MINUTE, max: config.limits.chatPerMinute },
     { windowMs: DAY, max: config.limits.chatPerDay },
@@ -111,7 +111,16 @@ export function createBotCore({ store, gemini, images = gemini, wikipedia = null
           ], config.historyLimit);
           return text(reply.text);
         } catch (err) {
-          logger.error('[chat] Gemini error', describeGeminiError(err));
+          logger.error('[chat] error', describeGeminiError(err));
+          if (err?.allProvidersFailed) {
+            return text([
+              "I can't chat right now because the AI services are unavailable. Please use a command instead:",
+              '/find <topic> to look something up',
+              '/create_image <description> to make a picture',
+              '/reminder <when> <what> to set a reminder',
+              '/help for everything I can do',
+            ].join('\n'));
+          }
           return text(friendlyGeminiError(err));
         }
       });
