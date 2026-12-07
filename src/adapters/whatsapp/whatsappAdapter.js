@@ -46,8 +46,12 @@ export function extractMessages(body) {
   for (const entry of body?.entry || []) {
     for (const change of entry.changes || []) {
       const value = change.value || {};
-      const names = new Map((value.contacts || []).map((c) => [c.wa_id, c.profile?.name || '']));
-      for (const m of value.messages || []) out.push({ message: m, name: names.get(m.from) || '' });
+      const contacts = value.contacts || [];
+      for (const m of value.messages || []) {
+        const contact = contacts.find((c) => (m.from && c.wa_id === m.from) || (m.from_user_id && c.user_id === m.from_user_id))
+          || (contacts.length === 1 ? contacts[0] : {});
+        out.push({ message: m, contact, name: contact.profile?.name || '' });
+      }
     }
   }
   return out;
@@ -71,10 +75,23 @@ function messageText(m) {
 
 function graphHint(code) {
   if (code === 190) return ' The access token is invalid or expired. Temporary tokens from the API Setup page last 24 hours; make a permanent System User token (see README).';
-  if (code === 131030) return ' This number is not on your test number\'s allowed list. Add it under WhatsApp > API Setup > "To" in the Meta dashboard.';
+  if (code === 131030) return ' Meta says this number is not on the test number\'s allowed list. Compare the number in this log line with WhatsApp > API Setup > "To" > Manage phone number list, in the SAME app as WHATSAPP_PHONE_NUMBER_ID. Remove it there, add it again with the country code, and verify the code.';
   if (code === 132001) return ' The reminder template was not found. Check WHATSAPP_REMINDER_TEMPLATE, its language, and that Meta approved it.';
   if (code === 100) return ' Check WHATSAPP_PHONE_NUMBER_ID (it is the Phone Number ID, not the phone number itself).';
   return '';
+}
+
+/** WhatsApp phone numbers (wa_id) are digits only, with the country code and no "+". */
+export function isPhoneNumber(id) {
+  return /^\d{6,20}$/.test(String(id));
+}
+
+/**
+ * Who sent the message. Uses the phone number exactly as Meta sent it ("from", e.g. 919812345678),
+ * or the business-scoped user ID ("from_user_id") when Meta hides the number.
+ */
+export function senderId(message, contact = {}) {
+  return String(message.from || contact.wa_id || message.from_user_id || contact.user_id || '');
 }
 
 /** Small client for the WhatsApp Cloud API (Meta Graph API). */
@@ -104,9 +121,19 @@ export function createWhatsAppApi({ accessToken, phoneNumberId, graphVersion = '
     return body;
   }
 
-  const sendMessage = (to, payload) => call(`${phoneNumberId}/messages`, {
-    json: { messaging_product: 'whatsapp', recipient_type: 'individual', to, ...payload },
-  });
+  // WhatsApp now gives some users a business-scoped ID (like "IN.1234...") instead of a phone number.
+  // Phone numbers go in "to"; those IDs go in "recipient".
+  const sendMessage = async (to, payload) => {
+    const target = isPhoneNumber(to) ? { to } : { recipient: to };
+    try {
+      return await call(`${phoneNumberId}/messages`, {
+        json: { messaging_product: 'whatsapp', recipient_type: 'individual', ...target, ...payload },
+      });
+    } catch (err) {
+      err.message = `[to ${to}] ${err.message}`;
+      throw err;
+    }
+  };
 
   return {
     call,
@@ -224,11 +251,17 @@ export function createWhatsAppAdapter({
   }
 
   /** Handles one incoming WhatsApp message. Exported through the adapter for tests. */
-  async function handleMessage({ message, name }) {
+  async function handleMessage({ message, contact = {}, name }) {
     if (!message?.id || seenIds.has(message.id)) return;
     remember(seenIds, message.id);
-    const user = { platform: 'whatsapp', userId: String(message.from), chatId: String(message.from), name };
-    const to = user.chatId;
+    const id = senderId(message, contact);
+    if (!id) {
+      logger.error('[whatsapp] message has no sender number or user ID; skipping.');
+      return;
+    }
+    const user = { platform: 'whatsapp', userId: id, chatId: id, name };
+    const to = id;
+    logger.log?.(`[whatsapp] ${message.type} message from ${id}${name ? ` (${name})` : ''}`);
 
     // Every message from the person reopens the 24-hour window.
     await store.contacts.touch(userKey(user), now()).catch((err) => logger.error('[whatsapp] could not save last seen:', err?.message || err));

@@ -70,6 +70,37 @@ test('commands are parsed from plain text', () => {
   assert.equal(parseCommand('what is 1/2?'), null);
 });
 
+test('replies go to the sender exactly as Meta wrote it; user IDs use "recipient"', async () => {
+  const { adapter, api } = makeAdapter();
+  const body = webhookBody('hi', { id: 'bs1' });
+  const m = body.entry[0].changes[0].value.messages[0];
+  delete m.from;
+  m.from_user_id = 'IN.123456789';
+  body.entry[0].changes[0].value.contacts = [{ user_id: 'IN.123456789', profile: { name: 'K' } }];
+  await adapter.handleWebhookBody(body);
+  assert.deepEqual(api.calls.find((c) => c[0] === 'text'), ['text', 'IN.123456789', 'echo: hi']);
+
+  const seen = [];
+  const real = createWhatsAppApi({
+    accessToken: 'T', phoneNumberId: '1',
+    fetchImpl: async (url, opts) => { seen.push(JSON.parse(opts.body)); return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'x' }] }) }; },
+  });
+  await real.sendText('919812345678', 'a');
+  await real.sendText('IN.123456789', 'b');
+  assert.equal(seen[0].to, '919812345678');
+  assert.equal(seen[0].recipient, undefined);
+  assert.equal(seen[1].recipient, 'IN.123456789');
+  assert.equal(seen[1].to, undefined);
+});
+
+test('API errors name the recipient', async () => {
+  const api = createWhatsAppApi({
+    accessToken: 'T', phoneNumberId: '1',
+    fetchImpl: async () => ({ ok: false, status: 400, json: async () => ({ error: { code: 131030, message: 'Recipient phone number not in allowed list' } }) }),
+  });
+  await assert.rejects(api.sendText('919812345678', 'a'), /\[to 919812345678\].*Manage phone number list/);
+});
+
 test('template text has no new lines and is capped', () => {
   assert.equal(templateSafe('pay\nfees\t now     ok'), 'pay fees now   ok');
   assert.equal(templateSafe('x'.repeat(2000)).length, 900);
@@ -184,10 +215,10 @@ test('API client sends the right Graph API requests and hides the token in error
       return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'wamid.X' }] }) };
     },
   });
-  assert.equal(await api.sendText('9', 'hi'), 'wamid.X');
+  assert.equal(await api.sendText('919800000000', 'hi'), 'wamid.X');
   assert.equal(seen[0].url, 'https://graph.facebook.com/v26.0/111/messages');
   assert.equal(seen[0].opts.headers.Authorization, 'Bearer SECRET_TOKEN');
-  assert.deepEqual(JSON.parse(seen[0].opts.body), { messaging_product: 'whatsapp', recipient_type: 'individual', to: '9', type: 'text', text: { body: 'hi', preview_url: false } });
+  assert.deepEqual(JSON.parse(seen[0].opts.body), { messaging_product: 'whatsapp', recipient_type: 'individual', to: '919800000000', type: 'text', text: { body: 'hi', preview_url: false } });
 
   assert.equal(await api.uploadMedia(Buffer.from('x'), 'image/jpeg'), 'm1');
   assert.equal(seen[1].opts.body.get('messaging_product'), 'whatsapp');

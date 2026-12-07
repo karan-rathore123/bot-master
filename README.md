@@ -195,6 +195,13 @@ once, then `ngrok http 3000`. Its free plan gives you one fixed address, so you 
 Now send `hi` from your phone to the test number in WhatsApp. The bot answers. Try `/help`, `/find taj mahal`,
 `/create_image a cat astronaut` and `/reminder in 2 minutes drink water`.
 
+**If the bot logs `#131030 Recipient phone number not in allowed list`:** the terminal also prints
+`[whatsapp] text message from 91XXXXXXXXXX` and `[to 91XXXXXXXXXX]`. That is the exact number Meta gave the bot.
+In **WhatsApp > API Setup**, in the **same app** whose Phone Number ID is in `.env`, open the **To** box >
+**Manage phone number list**, delete your number, add it again with the country code, and enter the new code.
+Then send `hi` again. Sending Meta's sample message from API Setup does not by itself prove the number is on the list
+used by your access token, so re-adding it is the fix.
+
 ### 7. Reminder template (for reminders more than 24 hours away)
 
 Reminders due within 24 hours of your last message arrive as normal messages. For later ones, create a template once:
