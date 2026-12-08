@@ -77,6 +77,7 @@ function graphHint(code) {
   if (code === 190) return ' The access token is invalid or expired. Temporary tokens from the API Setup page last 24 hours; make a permanent System User token (see README).';
   if (code === 131030) return ' Meta says this number is not on the test number\'s allowed list. Compare the number in this log line with WhatsApp > API Setup > "To" > Manage phone number list, in the SAME app as WHATSAPP_PHONE_NUMBER_ID. Remove it there, add it again with the country code, and verify the code.';
   if (code === 132001) return ' The reminder template was not found. Check WHATSAPP_REMINDER_TEMPLATE, its language, and that Meta approved it.';
+  if (code === 200 || code === 10) return ' Meta is refusing this app. Check the app dashboard Alerts, App settings > Basic (privacy policy, icon, category), and that the token\'s System User still has the app and WhatsApp account assigned.';
   if (code === 100) return ' Check WHATSAPP_PHONE_NUMBER_ID (it is the Phone Number ID, not the phone number itself).';
   return '';
 }
@@ -113,7 +114,8 @@ export function createWhatsAppApi({ accessToken, phoneNumberId, graphVersion = '
       const e = body.error || {};
       const code = e.code;
       const detail = e.error_data?.details ? ` (${e.error_data.details})` : '';
-      const err = new Error(`WhatsApp API ${res.status}: ${e.message || res.statusText}${detail}.${graphHint(code)}`.replaceAll(accessToken, '[TOKEN]'));
+      const ids = code ? ` [code ${code}${e.error_subcode ? `, subcode ${e.error_subcode}` : ''}${e.fbtrace_id ? `, trace ${e.fbtrace_id}` : ''}]` : '';
+      const err = new Error(`WhatsApp API ${res.status}: ${e.message || res.statusText}${detail}${ids}.${graphHint(code)}`.replaceAll(accessToken, '[TOKEN]'));
       err.code = code;
       err.status = res.status;
       throw err;
