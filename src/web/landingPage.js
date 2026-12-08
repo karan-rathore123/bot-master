@@ -2,7 +2,10 @@
 // It shows the Ping logo and one button per chat app.
 import { readFileSync } from 'node:fs';
 
-const avatar = `data:image/jpeg;base64,${readFileSync(new URL('./ping-avatar.jpg', import.meta.url)).toString('base64')}`;
+const embed = (file, type) => `data:${type};base64,${readFileSync(new URL(file, import.meta.url)).toString('base64')}`;
+const avatar = embed('./ping-avatar.jpg', 'image/jpeg');
+// The PING! logo (licensed from Shutterstock by the owner), with its grey background removed.
+const logo = embed('./ping-logo.png', 'image/png');
 
 /**
  * Builds the three links. Settings in .env win; otherwise the bot fills them in itself
@@ -35,7 +38,6 @@ function button(app, label, href, delay, action = 'Open chat') {
 }
 
 export function renderLandingPage(links = {}) {
-  const letters = [...'PING!'].map((ch, i) => `<span style="animation-delay:${0.55 + i * 0.09}s">${ch}</span>`).join('');
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -46,7 +48,7 @@ export function renderLandingPage(links = {}) {
 <link rel="icon" href="${avatar}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800&display=swap" rel="stylesheet">
 <style>
   :root { --yellow: #ffc94d; --yellow-deep: #f5a623; --navy: #1b2a6b; --ink: #111; }
   * { box-sizing: border-box; }
@@ -62,18 +64,11 @@ export function renderLandingPage(links = {}) {
     box-shadow: 0 10px 0 var(--ink), 0 18px 30px rgba(0,0,0,.25);
     animation: pop .7s cubic-bezier(.2,1.6,.4,1) both, float 3.5s ease-in-out 1.4s infinite;
   }
-  .logo {
-    margin: 22px 0 0; font-family: 'Luckiest Guy', 'Arial Black', sans-serif; font-weight: 400;
-    font-size: clamp(64px, 22vw, 108px); line-height: 1; letter-spacing: 2px; color: var(--yellow);
-    -webkit-text-stroke: 4px var(--navy); paint-order: stroke fill;
+  .logo { margin: 18px 0 0; line-height: 0; }
+  .logo img {
+    width: min(80vw, 300px); height: auto;
+    animation: drop .8s cubic-bezier(.3,1.7,.5,1) .5s both, wobble 4s ease-in-out 2s infinite;
   }
-  .logo span {
-    display: inline-block; transform-origin: 50% 100%;
-    text-shadow: 0 2px 0 var(--navy), 0 4px 0 var(--navy), 0 6px 0 var(--navy), 0 8px 0 var(--navy), 0 14px 12px rgba(0,0,0,.3);
-    animation: drop .6s cubic-bezier(.3,1.7,.5,1) both;
-  }
-  .logo span:nth-child(odd) { rotate: -4deg; }
-  .logo span:nth-child(even) { rotate: 4deg; }
   .tag { margin: 6px 0 2px; font-weight: 800; font-size: 20px; letter-spacing: 3px; text-transform: uppercase; animation: fade .5s 1.1s both; }
   .sub { margin: 0 0 28px; font-weight: 600; opacity: .8; animation: fade .5s 1.2s both; }
   .links { display: grid; gap: 14px; }
@@ -95,7 +90,8 @@ export function renderLandingPage(links = {}) {
   footer { margin-top: 28px; font-size: 13px; font-weight: 600; opacity: .7; animation: fade .5s 2s both; }
   @keyframes pop { from { transform: scale(0) rotate(-20deg); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes float { 50% { transform: translateY(-8px); } }
-  @keyframes drop { from { transform: translateY(-120px) scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes drop { from { transform: translateY(-120px) scale(.4) rotate(-8deg); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes wobble { 50% { transform: rotate(-2deg) scale(1.03); } }
   @keyframes rise { from { transform: translateY(30px); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes fade { from { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -104,7 +100,7 @@ export function renderLandingPage(links = {}) {
 <body>
 <main>
   <img class="avatar" src="${avatar}" alt="Ping - MasterAI avatar">
-  <h1 class="logo" aria-label="Ping!">${letters}</h1>
+  <h1 class="logo"><img src="${logo}" alt="Ping!"></h1>
   <p class="tag">MasterAI</p>
   <p class="sub">Chat, make pictures and set reminders. Pick your app:</p>
   <nav class="links">
