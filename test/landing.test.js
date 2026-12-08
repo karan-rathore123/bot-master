@@ -16,3 +16,11 @@ test('landing page shows links, and "Coming soon" for missing ones', () => {
   assert.equal((html.match(/Coming soon/g) || []).length, 2);
   assert.match(html, /data:image\/jpeg;base64,/);
 });
+
+test('default links open the real WhatsApp and Discord bot', async () => {
+  const { DEFAULT_LINKS } = await import('../src/web/landingPage.js');
+  const links = buildLinks(DEFAULT_LINKS);
+  assert.equal(links.whatsapp, 'https://wa.me/917318441878');
+  assert.match(links.discord, /client_id=1579486780749783071/);
+  assert.match(renderLandingPage(links), /Made by Karan Singh/);
+});

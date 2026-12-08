@@ -12,7 +12,7 @@ import { createMongoStore } from './store/mongoStore.js';
 import { createTelegramAdapter } from './adapters/telegram/telegramAdapter.js';
 import { createDiscordAdapter } from './adapters/discord/discordAdapter.js';
 import { createWhatsAppAdapter } from './adapters/whatsapp/whatsappAdapter.js';
-import { buildLinks, renderLandingPage } from './web/landingPage.js';
+import { buildLinks, renderLandingPage, DEFAULT_LINKS } from './web/landingPage.js';
 
 async function main() {
   assertRequired();
@@ -67,9 +67,9 @@ async function main() {
   // Web server: the landing page at /, WhatsApp's webhook, and /health so hosts like
   // Render or Railway (and UptimeRobot) can see the bot is alive.
   const landingLinks = () => buildLinks({
-    whatsappNumber: config.landing.whatsappNumber || adapters.whatsapp?.phoneNumber,
-    telegramUsername: config.landing.telegramUsername || adapters.telegram?.username,
-    discordInviteUrl: config.landing.discordInviteUrl || adapters.discord?.inviteUrl,
+    whatsappNumber: config.landing.whatsappNumber || adapters.whatsapp?.phoneNumber || DEFAULT_LINKS.whatsappNumber,
+    telegramUsername: config.landing.telegramUsername || adapters.telegram?.username || DEFAULT_LINKS.telegramUsername,
+    discordInviteUrl: config.landing.discordInviteUrl || adapters.discord?.inviteUrl || DEFAULT_LINKS.discordInviteUrl,
   });
   const server = http.createServer((req, res) => {
     if (adapters.whatsapp?.handleHttp(req, res)) return;
