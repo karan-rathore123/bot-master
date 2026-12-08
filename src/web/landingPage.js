@@ -7,6 +7,14 @@ const avatar = embed('./ping-avatar.jpg', 'image/jpeg');
 // The PING! logo (licensed from Shutterstock by the owner), with its grey background removed.
 const logo = embed('./ping-logo.png', 'image/png');
 
+// Used when the app isn't running on this server (e.g. Discord runs on another computer)
+// and no LANDING_* setting is given, so the buttons still open the real bot.
+export const DEFAULT_LINKS = {
+  whatsappNumber: '917318441878',
+  telegramUsername: '',
+  discordInviteUrl: 'https://discord.com/oauth2/authorize?client_id=1579486780749783071&scope=bot+applications.commands&permissions=274878008320',
+};
+
 /**
  * Builds the three links. Settings in .env win; otherwise the bot fills them in itself
  * once Telegram and Discord have connected. A missing link shows as "Coming soon".
@@ -66,7 +74,7 @@ export function renderLandingPage(links = {}) {
   }
   .logo { margin: 18px 0 0; line-height: 0; }
   .logo img {
-    width: min(80vw, 300px); height: auto;
+    width: min(60vw, 220px); height: auto;
     animation: drop .8s cubic-bezier(.3,1.7,.5,1) .5s both, wobble 4s ease-in-out 2s infinite;
   }
   .tag { margin: 6px 0 2px; font-weight: 800; font-size: 20px; letter-spacing: 3px; text-transform: uppercase; animation: fade .5s 1.1s both; }
@@ -108,7 +116,7 @@ export function renderLandingPage(links = {}) {
     ${button('telegram', 'Telegram', links.telegram, 1.55)}
     ${button('discord', 'Discord', links.discord, 1.7, 'Add to your server')}
   </nav>
-  <footer>Ping - MasterAI</footer>
+  <footer>Made by Karan Singh</footer>
 </main>
 </body>
 </html>`;
