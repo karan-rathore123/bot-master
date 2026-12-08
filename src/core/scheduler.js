@@ -5,6 +5,7 @@
 export function createScheduler({ store, senders, intervalMs = 15_000, maxAttempts = 3, logger = console, now = () => new Date() }) {
   let timer = null;
   let running = false;
+  const warnedNoSender = new Set();
 
   async function tick() {
     if (running) return; // don't overlap if a tick is slow
@@ -16,8 +17,16 @@ export function createScheduler({ store, senders, intervalMs = 15_000, maxAttemp
       const due = await store.reminders.claimDue(t, 50);
       for (const r of due) {
         const send = senders[r.platform];
+        if (!send) {
+          // That app isn't connected right now. Leave the reminder claimed; releaseStuck puts it
+          // back in the queue after 5 minutes, so it is sent once the app is back.
+          if (!warnedNoSender.has(r.platform)) {
+            warnedNoSender.add(r.platform);
+            logger.error(`[scheduler] ${r.platform} is not connected, so its reminders wait until it is.`);
+          }
+          continue;
+        }
         try {
-          if (!send) throw new Error(`No sender for platform "${r.platform}"`);
           await send(r.chatId, `⏰ Reminder: ${r.text}`);
           await store.reminders.markSent(r.id);
         } catch (err) {

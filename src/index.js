@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { config, assertRequired, whatsappEnabled } from './config.js';
 import { createGeminiClient } from './core/gemini.js';
-import { createBotCore } from './core/botCore.js';
+import { createBotCore, withTimeout } from './core/botCore.js';
 import { createCloudflareImageClient } from './core/cloudflareImages.js';
 import { createWikipediaClient } from './core/wikipedia.js';
 import { createCloudflareTextClient } from './core/cloudflareText.js';
@@ -84,16 +84,20 @@ async function main() {
   });
   server.listen(config.port, () => console.log(`Web server on port ${config.port}: landing page at http://localhost:${config.port}/ (plus /health${adapters.whatsapp ? ' and the WhatsApp webhook' : ''})`));
 
+  // Start every app at the same time, each with a time limit, so one app that hangs
+  // (for example Discord blocking the host's network) can't hold up the others or reminders.
   // If one app fails to start, keep the others running.
-  for (const [name, adapter] of Object.entries(adapters)) {
+  await Promise.all(Object.entries(adapters).map(async ([name, adapter]) => {
     try {
-      await adapter.launch();
+      await withTimeout(adapter.launch(), 90_000);
       console.log(`${name[0].toUpperCase()}${name.slice(1)} connected.`);
     } catch (err) {
       console.error(`[${name}] could not start: ${err.message || err}`);
+      try { await adapter.stop?.('startup failed'); } catch { /* not running */ }
       delete adapters[name];
+      delete senders[name];
     }
-  }
+  }));
   if (!Object.keys(adapters).length) throw new Error('No chat app could start. See the errors above.');
   scheduler.start();
   const imageModel = config.imageProvider === 'cloudflare' ? `Cloudflare ${config.cloudflareImageModel}` : `Gemini ${config.imageModel}`;

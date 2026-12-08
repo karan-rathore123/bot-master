@@ -157,6 +157,36 @@ export async function handleMessage(message, { core, botUserId, logger = console
   }
 }
 
+/**
+ * Asks Discord's API whether this server may connect before opening the gateway, so a
+ * blocked network gives a clear error instead of hanging. Exported for tests.
+ */
+export async function checkDiscordAccess(token, { fetchImpl = globalThis.fetch, timeoutMs = 20_000 } = {}) {
+  let res;
+  try {
+    res = await fetchImpl('https://discord.com/api/v10/gateway/bot', {
+      headers: { Authorization: `Bot ${token}` },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    throw new Error(`could not reach discord.com: ${err?.cause?.code || err?.name || ''} ${err?.message || err}`);
+  }
+  if (res.ok) return;
+  const body = await res.text().catch(() => '');
+  if (res.status === 401) throw new Error('Discord rejected DISCORD_TOKEN. Reset it in the Developer Portal (your app > Bot > Reset Token) and update it on your host.');
+  if (res.status === 429) {
+    const retry = res.headers?.get?.('retry-after');
+    const wait = retry ? ` Discord says to wait ${retry} seconds.` : '';
+    if (!body.trim().startsWith('{')) {
+      throw new Error(`Discord has temporarily blocked this server's network address (HTTP 429 from Cloudflare).${wait} `
+        + 'This happens on shared hosting addresses, such as Render\'s free plan, when another app on the same address spammed Discord. '
+        + 'It is not caused by your bot. Redeploying may give you a different address; otherwise run Discord from another host.');
+    }
+    throw new Error(`Discord is rate limiting this bot (HTTP 429).${wait}`);
+  }
+  throw new Error(`Discord API answered ${res.status}: ${body.slice(0, 200)}`);
+}
+
 /** Sends a reminder as a DM. `fetchUser` is client.users.fetch. Exported for tests. */
 export async function sendDm(fetchUser, userId, text) {
   const user = await fetchUser(userId);
@@ -169,7 +199,7 @@ export async function sendDm(fetchUser, userId, text) {
  * Connects Discord to the platform-independent core.
  * Returns { client, send, launch, stop } where send(userId, text) DMs a reminder.
  */
-export function createDiscordAdapter({ token, core, logger = console }) {
+export function createDiscordAdapter({ token, core, logger = console, readyTimeoutMs = 60_000 }) {
   // None of these are "privileged" intents, so nothing extra has to be switched on in the portal.
   // Discord still shows the bot the text of DMs and of messages that mention it.
   const client = new Client({
@@ -186,6 +216,7 @@ export function createDiscordAdapter({ token, core, logger = console }) {
   });
 
   client.on(Events.Error, (err) => logger.error('[discord] client error:', err?.message || err));
+  client.rest.on('rateLimited', (info) => logger.error(`[discord] rate limited on ${info.route || info.url}: retry in ${Math.round((info.retryAfter || info.timeToReset || 0) / 1000)} s${info.global ? ' (global)' : ''}.`));
 
   return {
     client,
@@ -193,7 +224,13 @@ export function createDiscordAdapter({ token, core, logger = console }) {
     get inviteUrl() { return client.application?.id ? inviteUrl(client.application.id) : ''; },
     send: (userId, text) => sendDm((id) => client.users.fetch(id), userId, text),
     async launch() {
-      const ready = new Promise((resolve) => client.once(Events.ClientReady, resolve));
+      await checkDiscordAccess(token);
+      let timer;
+      const ready = new Promise((resolve, reject) => {
+        client.once(Events.ClientReady, resolve);
+        timer = setTimeout(() => reject(new Error(`Discord did not finish connecting within ${readyTimeoutMs / 1000} s. Check the log above for rate limit messages.`)), readyTimeoutMs);
+      });
+      ready.catch(() => {}).finally(() => clearTimeout(timer));
       try {
         await client.login(token);
       } catch (err) {
@@ -202,7 +239,12 @@ export function createDiscordAdapter({ token, core, logger = console }) {
           : '';
         throw new Error(`Discord login failed: ${err?.message || err}.${hint}`);
       }
-      await ready;
+      try {
+        await ready;
+      } catch (err) {
+        client.destroy();
+        throw err;
+      }
       // Registers (or updates) the slash commands everywhere the bot is, including DMs.
       await client.application.commands.set(commandDefinitions());
       logger.log?.(`[discord] logged in as ${client.user.tag}. Slash commands registered.`);

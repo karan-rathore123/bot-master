@@ -93,7 +93,9 @@ async function sendReplies(ctx, replies, { token, logger }) {
  * Connects Telegram to the platform-independent core.
  * Returns { bot, send } where send(chatId, text) is used by the reminder scheduler.
  */
-export function createTelegramAdapter({ token, core, logger = console, telegramOptions }) {
+export function createTelegramAdapter({ token, core, logger = console, telegramOptions, retryDelayMs = 10_000 }) {
+  let stopped = false;
+  let retryTimer;
   const bot = new Telegraf(token, { handlerTimeout: 180_000, telegram: telegramOptions });
   const opts = { token, logger };
   const send = (ctx, replies) => sendReplies(ctx, replies, opts);
@@ -169,12 +171,23 @@ export function createTelegramAdapter({ token, core, logger = console, telegramO
         { command: 'help', description: 'What this bot can do' },
       ]);
       // launch() resolves only when the bot stops, so don't await it.
-      bot.launch({ dropPendingUpdates: true }).catch((err) => {
-        logger.error('[telegram] stopped:', err?.message || err);
-        process.exitCode = 1;
-      });
+      // If polling stops (for example a 409 because the old copy is still running during a
+      // Render deploy, or the bot is also running on your PC), try again instead of going quiet.
+      const startPolling = (attempt) => {
+        bot.launch({ dropPendingUpdates: attempt === 0 }).catch((err) => {
+          if (stopped) return;
+          const conflict = err?.response?.error_code === 409 || /\b409\b/.test(String(err?.message));
+          const delay = Math.min(60_000, retryDelayMs * (attempt + 1));
+          const hint = conflict ? ' Another copy of the bot is using this token (an older deploy that is still shutting down, or the bot running on your PC).' : '';
+          logger.error(`[telegram] polling stopped: ${(err?.message || String(err)).replaceAll(token, '[TOKEN]')}.${hint} Retrying in ${Math.round(delay / 1000)} s.`);
+          retryTimer = setTimeout(() => { if (!stopped) startPolling(attempt + 1); }, delay);
+        });
+      };
+      startPolling(0);
     },
     stop(reason) {
+      stopped = true;
+      clearTimeout(retryTimer);
       bot.stop(reason);
     },
   };
