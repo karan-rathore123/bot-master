@@ -175,14 +175,18 @@ export async function checkDiscordAccess(token, { fetchImpl = globalThis.fetch, 
   const body = await res.text().catch(() => '');
   if (res.status === 401) throw new Error('Discord rejected DISCORD_TOKEN. Reset it in the Developer Portal (your app > Bot > Reset Token) and update it on your host.');
   if (res.status === 429) {
-    const retry = res.headers?.get?.('retry-after');
-    const wait = retry ? ` Discord says to wait ${retry} seconds.` : '';
-    if (!body.trim().startsWith('{')) {
-      throw new Error(`Discord has temporarily blocked this server's network address (HTTP 429 from Cloudflare).${wait} `
-        + 'This happens on shared hosting addresses, such as Render\'s free plan, when another app on the same address spammed Discord. '
-        + 'It is not caused by your bot. Redeploying may give you a different address; otherwise run Discord from another host.');
-    }
-    throw new Error(`Discord is rate limiting this bot (HTTP 429).${wait}`);
+    let info = {};
+    try { info = JSON.parse(body); } catch { /* an HTML page from Cloudflare */ }
+    const seconds = Number(res.headers?.get?.('retry-after') || info.retry_after || 0);
+    const wait = seconds ? ` Discord says to wait ${Math.ceil(seconds)} seconds; the bot will try again by itself then.` : '';
+    const reason = info.message ? ` Discord's message: "${info.message}".` : '';
+    const err = info.message || body.trim().startsWith('{')
+      ? new Error(`Discord is refusing connections from this server for now (HTTP 429${info.global ? ', global' : ''}).${reason}${wait} `
+        + 'On shared hosting such as Render\'s free plan this usually means another app on the same network address hit Discord\'s limits; it is not caused by your bot.')
+      : new Error(`Discord has temporarily blocked this server's network address (HTTP 429 from Cloudflare).${wait} `
+        + 'This happens on shared hosting addresses, such as Render\'s free plan, when another app on the same address spammed Discord. It is not caused by your bot.');
+    if (seconds) err.retryAfterMs = Math.ceil(seconds) * 1000;
+    throw err;
   }
   throw new Error(`Discord API answered ${res.status}: ${body.slice(0, 200)}`);
 }

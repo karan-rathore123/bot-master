@@ -87,17 +87,30 @@ async function main() {
   // Start every app at the same time, each with a time limit, so one app that hangs
   // (for example Discord blocking the host's network) can't hold up the others or reminders.
   // If one app fails to start, keep the others running.
-  await Promise.all(Object.entries(adapters).map(async ([name, adapter]) => {
+  const label = (name) => `${name[0].toUpperCase()}${name.slice(1)}`;
+  const startApp = async (name, adapter) => {
     try {
       await withTimeout(adapter.launch(), 90_000);
-      console.log(`${name[0].toUpperCase()}${name.slice(1)} connected.`);
+      adapters[name] = adapter;
+      senders[name] = adapter.send;
+      console.log(`${label(name)} connected.`);
+      return true;
     } catch (err) {
       console.error(`[${name}] could not start: ${err.message || err}`);
       try { await adapter.stop?.('startup failed'); } catch { /* not running */ }
       delete adapters[name];
       delete senders[name];
+      // When the service says "try again in N seconds" (Discord's 429), do that instead of giving up.
+      if (err.retryAfterMs) {
+        const delay = err.retryAfterMs + 5_000;
+        console.log(`[${name}] will try to connect again at ${new Date(Date.now() + delay).toISOString()}.`);
+        setTimeout(() => startApp(name, adapter), delay);
+      }
+      return false;
     }
-  }));
+  };
+  const allApps = Object.entries(adapters);
+  await Promise.all(allApps.map(([name, adapter]) => startApp(name, adapter)));
   if (!Object.keys(adapters).length) throw new Error('No chat app could start. See the errors above.');
   scheduler.start();
   const imageModel = config.imageProvider === 'cloudflare' ? `Cloudflare ${config.cloudflareImageModel}` : `Gemini ${config.imageModel}`;

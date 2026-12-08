@@ -22,7 +22,7 @@ test('Discord check explains a Cloudflare block of the host network', async () =
 
 test('Discord check explains a bad token and a normal rate limit', async () => {
   await assert.rejects(checkDiscordAccess('T', { fetchImpl: async () => reply(401, '{}') }), /DISCORD_TOKEN/);
-  await assert.rejects(checkDiscordAccess('T', { fetchImpl: async () => reply(429, '{"retry_after":5}') }), /rate limiting this bot/);
+  await assert.rejects(checkDiscordAccess('T', { fetchImpl: async () => reply(429, '{"retry_after":5}') }), /refusing connections from this server/);
 });
 
 test('Telegram polling restarts after a 409 conflict', async () => {
@@ -57,4 +57,12 @@ test('reminders for an app that is not connected wait instead of failing', async
   assert.equal(r, undefined, 'still claimed, not failed');
   await store.reminders.releaseStuck(new Date('2026-12-08T10:07:00Z'));
   assert.equal((await store.reminders.listPending('discord:1')).length, 1);
+});
+
+test('Discord 429 errors carry the wait so the bot can retry', async () => {
+  await assert.rejects(checkDiscordAccess('T', { fetchImpl: async () => reply(429, '{"message":"You are being rate limited.","retry_after":1065.2,"global":true}') }), (err) => {
+    assert.equal(err.retryAfterMs, 1066000);
+    assert.match(err.message, /You are being rate limited/);
+    return true;
+  });
 });
