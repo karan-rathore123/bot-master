@@ -219,12 +219,37 @@ template. If Meta still refuses a normal message because the window closed, the 
 Without a template, late reminders are attempted as normal messages and WhatsApp will usually refuse them.
 Meta charges a small fee for template messages outside the free window; see Meta's WhatsApp pricing page for your country.
 
-### Going live later
+### Going live with your own number
 
-The test number only talks to the 5 numbers on your list. To let anyone message the bot: host it online (Render or
-Railway, see [Deploy](#deploy-render-railway-or-similar)) and use `https://your-app.onrender.com/webhooks/whatsapp` as the
-Callback URL, add a real phone number under **WhatsApp > API Setup**, and complete **business verification** in Meta's
-Business Settings. A number used with the API can't be used in the normal WhatsApp app at the same time.
+The test number only talks to the 5 numbers on your list. A real number can be messaged by anyone.
+
+1. **Free up the number.** It must be able to get an SMS or call, and it can't be in use on the normal WhatsApp or
+   WhatsApp Business app. If it is, open WhatsApp on that phone > **Settings > Account > Delete account** first.
+2. **Add it to Meta.** In the app dashboard open **WhatsApp > API Setup**, click **Add phone number**, fill in the
+   display name (the name people see, it must relate to your business or brand) and verify the number with the code.
+3. **Register it for the API.** API Setup now shows a new **Phone number ID** for it. Pick any 6-digit PIN (this
+   becomes the number's two-step verification PIN, so note it down) and run:
+   ```bash
+   curl -X POST "https://graph.facebook.com/v26.0/NEW_PHONE_NUMBER_ID/register" \
+     -H "Authorization: Bearer YOUR_ACCESS_TOKEN" -H "Content-Type: application/json" \
+     -d '{"messaging_product":"whatsapp","pin":"123456"}'
+   ```
+   It should print `{"success":true}`.
+4. **Point the bot at it.** Set `WHATSAPP_PHONE_NUMBER_ID` to the new ID. The access token, app secret and verify
+   token stay the same. If Meta put the number in a *different* WhatsApp Business Account, give your System User
+   full control of that account too (Business Settings > System users > Assign assets) and run the
+   `subscribed_apps` call below with that account's ID.
+5. **Make sure Meta sends real messages to the app** (once per WhatsApp Business Account):
+   ```bash
+   curl -X POST "https://graph.facebook.com/v26.0/YOUR_WABA_ID/subscribed_apps" -H "Authorization: Bearer YOUR_ACCESS_TOKEN"
+   ```
+6. **Host it online** (see [Deploy](#deploy-render-railway-or-similar)) and change the Callback URL in
+   **WhatsApp > Configuration** to `https://your-app.onrender.com/webhooks/whatsapp`.
+7. If messages from other people don't arrive, open **App settings > Basic**, add a **Privacy Policy URL**, and
+   switch **App mode** at the top of the dashboard from *Development* to *Live*.
+
+Display names are reviewed by Meta, usually within a day or two. Without **business verification**, Meta limits how
+many people the bot can *start* conversations with per day; replying to people who message it is not affected.
 
 ## Run it on your computer
 
@@ -283,14 +308,26 @@ The limits stop one person from using up your Gemini quota or bill. Set a limit 
 
 ## Deploy (Render, Railway, or similar)
 
-1. Create a new **Web Service** (Render) or service (Railway) from this repo.
-2. Build command: `npm install`. Start command: `npm start`.
-3. Add the settings above as environment variables in the host's dashboard.
-4. Run **only one** copy of the bot. Telegram allows one polling connection per token, and two Discord copies
-   would both answer every command.
-5. For WhatsApp, set the Callback URL in Meta to `https://<your-service-address>/webhooks/whatsapp`.
+These steps use Render's free plan. Railway works the same way.
 
-On Render's free plan the service sleeps when idle, which pauses reminders. Use a paid instance, or a free uptime pinger hitting the health URL, if reminders need to be on time.
+1. **MongoDB Atlas**: open **Network Access > Add IP Address > Allow access from anywhere** (`0.0.0.0/0`).
+   Hosts don't have a fixed address, so without this the bot can't reach the database.
+2. Sign in at [render.com](https://render.com) with GitHub. Click **New > Web Service** and pick the `bot-master` repo.
+3. Settings: Language **Node**, Branch **main**, Build command `npm install`, Start command `npm start`,
+   Instance type **Free**.
+4. Under **Environment Variables**, add every line of your `.env` (Render's **Add from .env** button lets you paste
+   the whole file). Leave out `PORT`: Render sets it.
+5. Click **Deploy**. When the log shows `Bot is running on ...`, copy the address at the top
+   (like `https://bot-master-xxxx.onrender.com`). Opening it in a browser shows `ok`.
+6. Set the WhatsApp Callback URL in Meta to that address plus `/webhooks/whatsapp`.
+7. **Stop the bot on your PC.** Run only one copy: Telegram allows one connection per token, and two Discord copies
+   would both answer every command.
+8. **Keep it awake.** A free Render service sleeps after 15 minutes without web visits, and then Telegram, Discord
+   and reminders stop. Sign up at [UptimeRobot](https://uptimerobot.com) (free), add an **HTTP(s)** monitor for your
+   Render address with a **5 minute** interval. One always-on service fits in Render's 750 free hours a month.
+   A paid instance avoids this.
+
+Every `git push` to `main` redeploys the bot automatically.
 
 ## Tests
 
