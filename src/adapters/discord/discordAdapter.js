@@ -189,6 +189,8 @@ export function createDiscordAdapter({ token, core, logger = console }) {
 
   return {
     client,
+    /** Link that adds the bot to a server, known after launch(). Used for the landing page link. */
+    get inviteUrl() { return client.application?.id ? inviteUrl(client.application.id) : ''; },
     send: (userId, text) => sendDm((id) => client.users.fetch(id), userId, text),
     async launch() {
       const ready = new Promise((resolve) => client.once(Events.ClientReady, resolve));

@@ -147,14 +147,18 @@ export function createTelegramAdapter({ token, core, logger = console, telegramO
 
   bot.catch(onError);
 
+  let username = '';
   return {
     bot,
+    /** The bot's @username (without @), known after launch(). Used for the landing page link. */
+    get username() { return username; },
     async send(chatId, text) {
       for (const chunk of splitMessage(text, TELEGRAM_MAX)) {
         await bot.telegram.sendMessage(chatId, chunk);
       }
     },
     async launch() {
+      username = (await bot.telegram.getMe()).username || '';
       await bot.telegram.setMyCommands([
         { command: 'create_image', description: 'Make a picture from a description' },
         { command: 'find', description: 'Search the web, e.g. /find taj mahal' },

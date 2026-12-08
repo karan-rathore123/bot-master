@@ -166,7 +166,7 @@ In one Git Bash window start the bot:
 npm start
 ```
 
-You should see `[whatsapp] using number +1 555 ...` and `Web server on port 3000 (health check and WhatsApp webhook)`.
+You should see `[whatsapp] using number +1 555 ...` and `Web server on port 3000: landing page at http://localhost:3000/ (plus /health and the WhatsApp webhook)`.
 
 In a **second** window start a tunnel so Meta can reach your PC. Cloudflare's is free and needs no account:
 
@@ -300,11 +300,21 @@ npm install
 | `IMAGE_LIMIT_PER_HOUR` / `IMAGE_LIMIT_PER_DAY` | no | `3` / `10` | Image limits per user |
 | `FIND_LIMIT_PER_MINUTE` / `FIND_LIMIT_PER_DAY` | no | `3` / `30` | `/find` limits per user |
 | `MAX_PENDING_REMINDERS` | no | `25` | Upcoming reminders allowed per user |
-| `PORT` | no | `3000` | Port for the web server: health check (`GET /` returns `ok`) and the WhatsApp webhook (`/webhooks/whatsapp`) |
+| `PORT` | no | `3000` | Port for the web server: landing page (`GET /`), health check (`/health` returns `ok`) and the WhatsApp webhook (`/webhooks/whatsapp`) |
+| `LANDING_WHATSAPP_NUMBER` | no | the bot's WhatsApp number | Phone number for the landing page's WhatsApp button (`wa.me` link) |
+| `LANDING_TELEGRAM_USERNAME` | no | the bot's username | Username for the Telegram button (`t.me` link) |
+| `LANDING_DISCORD_INVITE_URL` | no | the bot's invite link | Link for the Discord button |
 
 The limits stop one person from using up your Gemini quota or bill. Set a limit to `0` to turn it off.
 
 **Never commit `.env`.** It is already in `.gitignore`. If a key ever ends up on GitHub, create a new one and delete the old one.
+
+## Landing page
+
+Open the bot's web address (locally http://localhost:3000/, on Render `https://<your-app>.onrender.com/`) to see
+the Ping page: the logo pops in, then one button each for WhatsApp, Telegram and Discord. The bot fills the links
+by itself when each app connects, so there is nothing to set up. A button for an app that is not running says
+"Coming soon". The code is in `src/web/landingPage.js`.
 
 ## Deploy (Render, Railway, or similar)
 

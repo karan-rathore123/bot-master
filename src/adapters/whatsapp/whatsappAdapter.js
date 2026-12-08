@@ -403,9 +403,12 @@ export function createWhatsAppAdapter({
     return true;
   }
 
+  let displayNumber = '';
   return {
     api,
     send,
+    /** The bot's phone number (e.g. "+91 98765 43210"), known after launch(). Used for the landing page link. */
+    get phoneNumber() { return displayNumber; },
     handleHttp,
     handleMessage,
     handleStatus,
@@ -413,6 +416,7 @@ export function createWhatsAppAdapter({
     async launch() {
       // Checks the token and Phone Number ID before saying we're connected.
       const info = await api.getPhoneInfo();
+      displayNumber = info.display_phone_number || '';
       logger.log?.(`[whatsapp] using number ${info.display_phone_number || phoneNumberId}${info.verified_name ? ` (${info.verified_name})` : ''}.`);
       logger.log?.(`[whatsapp] webhook path: ${WEBHOOK_PATH}  (your public URL + this path goes in Meta > WhatsApp > Configuration)`);
       if (!reminderTemplate) logger.log?.('[whatsapp] WHATSAPP_REMINDER_TEMPLATE is not set, so reminders only reach people who wrote in the last 24 hours.');

@@ -12,6 +12,7 @@ import { createMongoStore } from './store/mongoStore.js';
 import { createTelegramAdapter } from './adapters/telegram/telegramAdapter.js';
 import { createDiscordAdapter } from './adapters/discord/discordAdapter.js';
 import { createWhatsAppAdapter } from './adapters/whatsapp/whatsappAdapter.js';
+import { buildLinks, renderLandingPage } from './web/landingPage.js';
 
 async function main() {
   assertRequired();
@@ -63,14 +64,25 @@ async function main() {
 
   const scheduler = createScheduler({ store, senders });
 
-  // Web server: WhatsApp's webhook, plus a small health endpoint so hosts like
-  // Render or Railway can see the bot is alive.
+  // Web server: the landing page at /, WhatsApp's webhook, and /health so hosts like
+  // Render or Railway (and UptimeRobot) can see the bot is alive.
+  const landingLinks = () => buildLinks({
+    whatsappNumber: config.landing.whatsappNumber || adapters.whatsapp?.phoneNumber,
+    telegramUsername: config.landing.telegramUsername || adapters.telegram?.username,
+    discordInviteUrl: config.landing.discordInviteUrl || adapters.discord?.inviteUrl,
+  });
   const server = http.createServer((req, res) => {
     if (adapters.whatsapp?.handleHttp(req, res)) return;
+    const path = (req.url || '/').split('?')[0];
+    if (path === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+      res.end(req.method === 'HEAD' ? undefined : renderLandingPage(landingLinks()));
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok');
   });
-  server.listen(config.port, () => console.log(`Web server on port ${config.port} (health check${adapters.whatsapp ? ' and WhatsApp webhook' : ''})`));
+  server.listen(config.port, () => console.log(`Web server on port ${config.port}: landing page at http://localhost:${config.port}/ (plus /health${adapters.whatsapp ? ' and the WhatsApp webhook' : ''})`));
 
   // If one app fails to start, keep the others running.
   for (const [name, adapter] of Object.entries(adapters)) {

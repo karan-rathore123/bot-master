@@ -58,6 +58,12 @@ export const config = {
     maxPendingReminders: int('MAX_PENDING_REMINDERS', 25),
   },
   port: int('PORT', 3000),
+  // Landing page links (GET /). All optional: the bot finds them itself once each app connects.
+  landing: {
+    whatsappNumber: (process.env.LANDING_WHATSAPP_NUMBER || '').trim(),
+    telegramUsername: (process.env.LANDING_TELEGRAM_USERNAME || '').trim(),
+    discordInviteUrl: (process.env.LANDING_DISCORD_INVITE_URL || '').trim(),
+  },
 };
 
 export function whatsappEnabled() {
