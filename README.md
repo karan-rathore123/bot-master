@@ -284,6 +284,7 @@ npm install
 | `WHATSAPP_TEMPLATE_LANGUAGE` | no | `en` | Language code of that template |
 | `WHATSAPP_GRAPH_VERSION` | no | `v26.0` | Meta Graph API version |
 | `GEMINI_API_KEY` | yes | | Key from Google AI Studio |
+| `ENABLED_APPS` | no | all | Only start these apps, e.g. `discord` or `telegram,whatsapp`. Lets you run Discord on a different host from the rest; each copy only sends its own apps' reminders |
 | `MONGODB_URI` | recommended | | MongoDB connection string |
 | `GEMINI_CHAT_MODEL` | no | `gemini-3.8-flash` | Model used for chat and `/find` |
 | `CHAT_PROVIDERS` | no | `gemini,cloudflare` | Chat services tried in order. Use `cloudflare` alone to skip Gemini |

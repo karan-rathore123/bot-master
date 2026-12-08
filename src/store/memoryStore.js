@@ -57,9 +57,9 @@ export function createMemoryStore() {
         r.status = 'cancelled';
         return true;
       },
-      async claimDue(now, limit) {
+      async claimDue(now, limit, platforms) {
         const due = [...reminders.values()]
-          .filter((r) => r.status === 'pending' && r.remindAt <= now)
+          .filter((r) => r.status === 'pending' && r.remindAt <= now && (!platforms || platforms.includes(r.platform)))
           .sort((a, b) => a.remindAt - b.remindAt)
           .slice(0, limit);
         for (const r of due) {

@@ -92,12 +92,14 @@ export async function createMongoStore(uri) {
         const res = await Reminder.updateOne({ _id: id, userKey, status: 'pending' }, { status: 'cancelled' });
         return res.modifiedCount === 1;
       },
-      async claimDue(now, limit) {
+      // `platforms` limits this copy of the bot to the apps it runs, so two copies
+      // (say Discord on one host, Telegram and WhatsApp on another) can share the database.
+      async claimDue(now, limit, platforms) {
         // Claim one at a time with an atomic update so two bot instances never send the same reminder.
         const claimed = [];
         for (let i = 0; i < limit; i += 1) {
           const doc = await Reminder.findOneAndUpdate(
-            { status: 'pending', remindAt: { $lte: now } },
+            { status: 'pending', remindAt: { $lte: now }, ...(platforms ? { platform: { $in: platforms } } : {}) },
             { status: 'sending', claimedAt: now },
             { sort: { remindAt: 1 }, returnDocument: 'after' },
           ).lean();

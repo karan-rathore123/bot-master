@@ -53,10 +53,9 @@ test('reminders for an app that is not connected wait instead of failing', async
   await store.reminders.create({ userKey: 'discord:1', platform: 'discord', chatId: '1', text: 'x', remindAt: new Date('2026-12-08T10:00:00Z') });
   const scheduler = createScheduler({ store, senders: {}, logger: { error() {} }, now: () => new Date('2026-12-08T10:01:00Z') });
   await scheduler.tick();
-  const [r] = await store.reminders.claimDue(new Date('2026-12-08T10:01:00Z'), 10);
-  assert.equal(r, undefined, 'still claimed, not failed');
-  await store.reminders.releaseStuck(new Date('2026-12-08T10:07:00Z'));
-  assert.equal((await store.reminders.listPending('discord:1')).length, 1);
+  const [r] = await store.reminders.listPending('discord:1');
+  assert.equal(r.status, 'pending');
+  assert.equal(r.attempts, 0);
 });
 
 test('Discord 429 errors carry the wait so the bot can retry', async () => {
@@ -65,4 +64,16 @@ test('Discord 429 errors carry the wait so the bot can retry', async () => {
     assert.match(err.message, /You are being rate limited/);
     return true;
   });
+});
+
+test('each copy of the bot only takes reminders for its own apps', async () => {
+  const store = createMemoryStore();
+  const at = new Date('2026-12-08T10:00:00Z');
+  await store.reminders.create({ userKey: 'discord:1', platform: 'discord', chatId: '1', text: 'd', remindAt: at });
+  await store.reminders.create({ userKey: 'telegram:2', platform: 'telegram', chatId: '2', text: 't', remindAt: at });
+  const sent = [];
+  const scheduler = createScheduler({ store, senders: { telegram: async (id, text) => sent.push(text) }, logger: { error() {} }, now: () => new Date('2026-12-08T10:01:00Z') });
+  await scheduler.tick();
+  assert.deepEqual(sent, ['⏰ Reminder: t']);
+  assert.equal((await store.reminders.listPending('discord:1')).length, 1, 'discord reminder left for the Discord copy');
 });

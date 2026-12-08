@@ -14,7 +14,10 @@ export function createScheduler({ store, senders, intervalMs = 15_000, maxAttemp
       const t = now();
       // If the bot crashed while sending, put those reminders back in the queue after 5 minutes.
       await store.reminders.releaseStuck(new Date(t.getTime() - 5 * 60_000));
-      const due = await store.reminders.claimDue(t, 50);
+      // Only take reminders for the apps this copy of the bot is connected to.
+      const platforms = Object.keys(senders);
+      if (!platforms.length) return;
+      const due = await store.reminders.claimDue(t, 50, platforms);
       for (const r of due) {
         const send = senders[r.platform];
         if (!send) {

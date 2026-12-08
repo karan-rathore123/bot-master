@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { config, assertRequired, whatsappEnabled } from './config.js';
+import { config, assertRequired, whatsappEnabled, appEnabled } from './config.js';
 import { createGeminiClient } from './core/gemini.js';
 import { createBotCore, withTimeout } from './core/botCore.js';
 import { createCloudflareImageClient } from './core/cloudflareImages.js';
@@ -57,8 +57,8 @@ async function main() {
   // Each chat app is an adapter. Each one starts only when its token is set.
   // Reminders remember which app they came from, so the scheduler uses the matching sender.
   const adapters = {};
-  if (config.telegramToken) adapters.telegram = createTelegramAdapter({ token: config.telegramToken, core });
-  if (config.discordToken) adapters.discord = createDiscordAdapter({ token: config.discordToken, core });
+  if (config.telegramToken && appEnabled('telegram')) adapters.telegram = createTelegramAdapter({ token: config.telegramToken, core });
+  if (config.discordToken && appEnabled('discord')) adapters.discord = createDiscordAdapter({ token: config.discordToken, core });
   if (whatsappEnabled()) adapters.whatsapp = createWhatsAppAdapter({ ...config.whatsapp, core, store });
   const senders = Object.fromEntries(Object.entries(adapters).map(([name, a]) => [name, a.send]));
 
@@ -87,12 +87,14 @@ async function main() {
   // Start every app at the same time, each with a time limit, so one app that hangs
   // (for example Discord blocking the host's network) can't hold up the others or reminders.
   // If one app fails to start, keep the others running.
+  const retrying = new Set();
   const label = (name) => `${name[0].toUpperCase()}${name.slice(1)}`;
   const startApp = async (name, adapter) => {
     try {
       await withTimeout(adapter.launch(), 90_000);
       adapters[name] = adapter;
       senders[name] = adapter.send;
+      retrying.delete(name);
       console.log(`${label(name)} connected.`);
       return true;
     } catch (err) {
@@ -102,6 +104,7 @@ async function main() {
       delete senders[name];
       // When the service says "try again in N seconds" (Discord's 429), do that instead of giving up.
       if (err.retryAfterMs) {
+        retrying.add(name);
         const delay = err.retryAfterMs + 5_000;
         console.log(`[${name}] will try to connect again at ${new Date(Date.now() + delay).toISOString()}.`);
         setTimeout(() => startApp(name, adapter), delay);
@@ -111,7 +114,7 @@ async function main() {
   };
   const allApps = Object.entries(adapters);
   await Promise.all(allApps.map(([name, adapter]) => startApp(name, adapter)));
-  if (!Object.keys(adapters).length) throw new Error('No chat app could start. See the errors above.');
+  if (!Object.keys(adapters).length && !retrying.size) throw new Error('No chat app could start. See the errors above.');
   scheduler.start();
   const imageModel = config.imageProvider === 'cloudflare' ? `Cloudflare ${config.cloudflareImageModel}` : `Gemini ${config.imageModel}`;
   const chatNames = chatProviders.map((p) => (p.name === 'gemini' ? `Gemini ${config.chatModel}` : `Cloudflare ${config.cloudflareTextModel}`)).join(' -> ');

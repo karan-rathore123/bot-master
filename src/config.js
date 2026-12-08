@@ -30,6 +30,8 @@ export const config = {
     templateLanguage: (process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'en').trim(),
     graphVersion: (process.env.WHATSAPP_GRAPH_VERSION || 'v26.0').trim(),
   },
+  // Optional: only start these apps, e.g. "discord" or "telegram,whatsapp". Empty = every app whose token is set.
+  enabledApps: (process.env.ENABLED_APPS || '').split(',').map((a) => a.trim().toLowerCase()).filter(Boolean),
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   mongoUri: cleanMongoUri(process.env.MONGODB_URI),
   chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-3.8-flash',
@@ -66,8 +68,12 @@ export const config = {
   },
 };
 
+export function appEnabled(name) {
+  return !config.enabledApps.length || config.enabledApps.includes(name);
+}
+
 export function whatsappEnabled() {
-  return Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId);
+  return appEnabled('whatsapp') && Boolean(config.whatsapp.accessToken && config.whatsapp.phoneNumberId);
 }
 
 export function assertRequired() {
