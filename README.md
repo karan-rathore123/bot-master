@@ -1,5 +1,5 @@
 # Bot Master
-
+# LIVE LINK : https://ping-masterai.onrender.com/
 An AI chat bot for Telegram, Discord and WhatsApp, powered by Google Gemini.
 
 - **Chat**: just type a message and it answers like Gemini. It remembers the last few messages of your conversation.
